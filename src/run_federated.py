@@ -265,6 +265,26 @@ def multi_krum(updates, f, m):
     return unweighted_mean(kept), sorted(int(i) for i in keep)
 
 
+def krum_settings(n, cfg_fed):
+    """(f, m) for Krum / multi-Krum: f = attackers the rule assumes, m = clients kept.
+
+    Score of client i = sum of squared distances to its n - f - 2 nearest other
+    clients. Krum keeps m = 1 client; multi-Krum keeps m = multi_krum_m, or
+    n - f when unset, and averages them without weighting.
+    """
+    f = int(cfg_fed.get("krum_f", 2))
+    m = 1 if cfg_fed["aggregation"] == "krum" else int(cfg_fed.get("multi_krum_m") or n - f)
+    return f, m
+
+
+def aggregate_with_selection(updates, cfg_fed):
+    """Aggregate, and for Krum / multi-Krum also return the client ids kept this round."""
+    if cfg_fed["aggregation"] in ("krum", "multi_krum"):
+        f, m = krum_settings(len(updates), cfg_fed)
+        return multi_krum(updates, f, m)
+    return aggregate(updates, cfg_fed), None
+
+
 def aggregate(updates, cfg_fed):
     rule = cfg_fed["aggregation"]
     if rule == "fedavg":
@@ -276,8 +296,7 @@ def aggregate(updates, cfg_fed):
     if rule == "median":
         return median(updates)
     if rule in ("krum", "multi_krum"):
-        n, f = len(updates), int(cfg_fed.get("krum_f", 2))
-        m = 1 if rule == "krum" else int(cfg_fed.get("multi_krum_m") or n - f)
+        f, m = krum_settings(len(updates), cfg_fed)
         return multi_krum(updates, f, m)[0]
     raise ValueError(f"Unknown aggregation rule: {rule}")
 
@@ -418,7 +437,8 @@ def run(cfg, data, part, seed, final, device):
             updates.append((get_weights(local_model), len(cl["y_train"])))
         diag = client_diagnostics(updates, global_weights,
                                   trim_count(k_clients, fed["trim_beta"]), int(fed.get("krum_f", 2)))
-        set_weights(global_model, aggregate(updates, fed))
+        new_weights, kept = aggregate_with_selection(updates, fed)
+        set_weights(global_model, new_weights)
 
         val = compute_metrics(y_val, predict_proba(global_model, X_val, device))
         history.append({
@@ -430,6 +450,9 @@ def run(cfg, data, part, seed, final, device):
             "mean_client_loss": float(np.mean(losses)),
             "client_losses": [float(x) for x in losses],
             "client_diagnostics": diag,
+            # Krum / multi-Krum only: clients whose updates were averaged this
+            # round (the others were excluded). None for the other rules.
+            "kept_clients": kept,
             "round_sec": time.perf_counter() - t0,
             "cumulative_bytes": comm["total_per_round"] * rnd,
         })
@@ -460,9 +483,11 @@ def run(cfg, data, part, seed, final, device):
                 "values_averaged": k_clients - 2 * trim_count(k_clients, fed["trim_beta"]),
                 "stress_test": len(attackers) > trim_count(k_clients, fed["trim_beta"]),
                 } if fed["aggregation"] == "trimmed_mean" else {}),
-            **({"krum_f": int(fed.get("krum_f", 2)),
-                "clients_kept": 1 if fed["aggregation"] == "krum"
-                else int(fed.get("multi_krum_m") or k_clients - int(fed.get("krum_f", 2)))}
+            **({"krum_f": krum_settings(k_clients, fed)[0],
+                "krum_neighbours": k_clients - krum_settings(k_clients, fed)[0] - 2,
+                "clients_kept": krum_settings(k_clients, fed)[1],
+                "score": "sum of squared L2 distances to the n-f-2 nearest other client models",
+                "selection": "keep the clients_kept lowest scores, average them unweighted"}
                if fed["aggregation"] in ("krum", "multi_krum") else {}),
         },
         "model_selection": "global model after the last round",

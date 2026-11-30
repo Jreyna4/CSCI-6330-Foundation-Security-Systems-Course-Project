@@ -14,6 +14,7 @@ import pytest
 
 import common
 import error_analysis
+import final_analysis
 import prepare_data
 import run_federated
 import summarize_results
@@ -175,6 +176,36 @@ def test_runs_are_paired_and_summarized(cfg):
     assert (an / "family_missed_as_benign.png").exists() and (an / "client_attack_cost.png").exists()
     dg = pd.read_csv(an / "update_diagnostics.csv")
     assert dg["attacker"].any() and dg["trimmed_share"].between(0, 1).all()
+
+
+def test_final_analysis_tables_and_krum_sweep(cfg, tmp_path):
+    data = common.load_all(cfg)
+    part = {s: common.load_partition(cfg, s) for s in ("train", "val", "test")}
+    device = common.get_device()
+    res = tmp_path / "results_sweep"
+    base = [f"paths.results_dir={res}", "federated.aggregation=multi_krum"]
+    for name, extra in (("fedavg_noniid", ["federated.aggregation=fedavg"]),
+                        ("fedavg_noniid_poisoned", ["federated.aggregation=fedavg", "attack.enabled=true"]),
+                        ("multikrum_f1_a0", ["federated.krum_f=1"]),
+                        ("multikrum_f1_a1", ["federated.krum_f=1", "attack.enabled=true"])):
+        c = common.apply_overrides(cfg, base + extra + [f"experiment={name}"])
+        part["attackers"] = (run_federated.select_attackers(c["attack"], data["train"][1], part["train"], 5)
+                             if c["attack"]["enabled"] else [])
+        r = run_federated.run(c, data, part, 42, True, device)
+        common.save_json(r, res / name / "seed_42.json")
+        if name.startswith("multikrum"):
+            assert r["aggregation"]["krum_neighbours"] == 5 - 1 - 2
+            assert all(len(h["kept_clients"]) == 4 for h in r["history"])
+    for split in ("val", "test"):
+        final_analysis.main(["--results-dir", str(res), "--split", split])
+    out = res / "final"
+    pt = pd.read_csv(out / "primary_tradeoff.csv")
+    assert {"binary_fpr_delta", "binary_fnr_ci_low", "benign_rows"} <= set(pt.columns)
+    assert (out / "primary_tradeoff_test.csv").exists() and (out / "confusion_fedavg.png").exists()
+    ks = pd.read_csv(out / "krum_sweep.csv")
+    assert set(ks["true_attackers"]) == {0, 1} and "attacker_excluded" in ks
+    ex = pd.read_csv(out / "exclusion.csv")
+    assert ex["honest_mean"].between(0, 1).all()
 
 
 def test_ablation_keeps_rows_and_drops_feature(cfg):

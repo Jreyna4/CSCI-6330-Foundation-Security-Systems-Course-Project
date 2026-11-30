@@ -182,9 +182,23 @@ For each partition it reports and saves, per client: size and share, benign/atta
 | Loss | Cross-entropy, no class weights |
 | Optimizer | Adam, lr 0.001, betas (0.9, 0.999), weight decay 0 |
 | Batch size | 256 (centralized and each client's local batch) |
-| Centralized | 30 epochs |
-| Federated | 30 rounds × 1 local epoch, all 10 clients every round, fresh Adam state per client per round |
+| Centralized | 30 epochs over the pooled training set (214,725 rows): 839 Adam steps per epoch, 25,170 in total |
+| Federated | 30 rounds × 1 local epoch, all 10 clients every round, fresh Adam state per client per round: 44–124 local steps per client per round (843 per round summed over clients), 30 global updates |
+| Training budget | Equal in examples: every training row is used once per epoch (centralized) or once per round (federated), 30 times in total (6.44 M example passes) |
 | Model selection | Last epoch / last round (no early stopping) |
+
+### Aggregation hyperparameters (n = 10 clients)
+
+| Rule | Setting | What it does each round |
+|---|---|---|
+| FedAvg | – | average of client models weighted by client size |
+| Unweighted mean | – | plain average of the 10 client models (control) |
+| Trimmed mean | β = 0.2 (`trim_beta`) | per coordinate: drop the 2 highest and 2 lowest of the 10 values, average the other 6 |
+| Median | – | per coordinate: median of the 10 values |
+| Krum | f = 2 (`krum_f`) | score_i = sum of squared L2 distances from client i's model to its n − f − 2 = 6 nearest other client models; keep the single lowest score |
+| Multi-Krum | f = 2, m = n − f = 8 (`multi_krum_m: null`) | same scores; keep the 8 lowest and average them **unweighted**; the 2 highest-scoring clients are excluded |
+
+All clients start each round from the same global model, so distances between client models equal distances between their updates. Every Krum / multi-Krum run logs the clients it kept each round (`kept_clients` in the result history). `scripts/run_final.sh` step 2 varies f (1–4) against 0–3 real attackers.
 
 ## Threat model and attack protocol
 
@@ -242,7 +256,18 @@ caffeinate -i bash scripts/run_robustness.sh
 caffeinate -i bash scripts/run_extensions.sh
 ```
 
-Steps 1-4 are also `bash scripts/run_all.sh`. On Windows without bash, run the Python commands above.
+### Final report (Milestone 2 feedback)
+
+```bash
+caffeinate -i bash scripts/run_final.sh     # about 1.5 hours; STEP=1..4 runs one step
+```
+
+1. **Primary comparison, frozen** (`results_final/`): centralized, FedAvg IID and the six rules on Dirichlet clients, clean and attacked, seeds 42–46, Milestone 2 settings, evaluated on validation and **once on the held-out test files** (`--final`).
+2. **Exploratory:** multi-Krum f sweep (`results_krum_sweep/`): f = 1, 2, 3, 4 against 0, 1, 2, 3 attackers, seeds 42–44, validation only.
+3. **Exploratory:** multi-Krum with 10 seeds (`results_mk_seeds/`), validation only.
+4. Tables (`<folder>/final/`, from `src/final_analysis.py`): clean vs. attacked FPR and FNR with supports and paired 95% intervals, macro PR-AUC, per-family tables, mean confusion matrices, attacker vs. honest exclusion rates, the f sweep; and `src/check_reproduction.py`, which confirms the re-run primary conditions reproduce the earlier validation numbers.
+
+Steps 1-4 of the list above are also `bash scripts/run_all.sh`. On Windows without bash, run the Python commands above.
 
 Any config key can be overridden from the command line, for example `--set attack.num_attackers=2 experiment=my_run`. Several config files can be stacked, as in `--config configs/pilot.yaml configs/fedavg_noniid.yaml`.
 

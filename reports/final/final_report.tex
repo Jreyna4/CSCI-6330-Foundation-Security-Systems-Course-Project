@@ -1,0 +1,337 @@
+\documentclass[journal]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{textcomp}
+\usepackage{url}
+\usepackage{xcolor}
+\def\UrlFont{\footnotesize\ttfamily}
+% Numbers that come from scripts/run_final.sh (test set, f sweep, exclusion
+% log). Replace every \tbd{...} before submitting.
+\newcommand{\tbd}[1]{\textcolor{red}{\textbf{[#1]}}}
+
+\begin{document}
+
+\title{Federated Intrusion Detection Under\\ Label-Flipping Poisoning on CICIoT2023}
+
+\author{Salvador~Leon~Lopez, Elena~Victoria~Sanchez, Joe~Reyna, and~April~Flores%
+\thanks{The authors are Group 8 in CSCI 6330: Foundations of Intelligent Security Systems, Department of Computer Science, The University of Texas Rio Grande Valley.}%
+\thanks{Final report, December 2026. Code and results: github.com/Jreyna4/CSCI-6330-Foundation-Security-Systems-Course-Project.}}
+
+\markboth{CSCI 6330 Course Project, Final Report, Fall 2026}%
+{Leon Lopez \MakeLowercase{\textit{et al.}}: Federated Intrusion Detection Under Label-Flipping Poisoning}
+
+\maketitle
+
+\begin{abstract}
+We simulate a ten-client federated intrusion detector on CICIoT2023 (all 63 files, 306,124 flows) and measure what one label-flipping client costs and whether robust aggregation recovers it. The primary comparison, frozen before testing, pairs clean and attacked runs of six aggregation rules over five seeds and evaluates them once on held-out files. One client relabeling half of its attack rows as benign lowers FedAvg's validation macro F1 by only $1.1$ points (95\% CI $0.6$--$1.5$), so our 3-point hypothesis is not supported, and trimmed mean does not recover the loss. Macro F1 hides a detection trade-off: missed attacks rise from 7.1\% to 10.5\% while benign false alarms fall from 25.4\% to 17.6\%, and the extra misses fall almost entirely on Recon, Web, BruteForce and Spoofing. Ranking quality (macro PR-AUC) barely moves, so the attack mainly shifts the benign decision boundary. Robust rules flag the attacker's update as atypical but end at the same miss rate as FedAvg; we report how often multi-Krum actually excludes the attacker and how its exclusion parameter $f$ changes the outcome.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Federated learning, intrusion detection, data poisoning, label flipping, robust aggregation, CICIoT2023.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\IEEEPARstart{O}{rganizations} that see different attack traffic could train a shared intrusion detector with federated learning (FL) \cite{mcmahan2017} without pooling raw captures. The server cannot inspect client data, so a compromised client can poison the shared model by training on wrong labels \cite{tolpegin2020}. Robust aggregation rules such as trimmed mean \cite{yin2018} and (multi-)Krum \cite{blanchard2017} are meant to limit such clients.
+
+\emph{Research question:} in a ten-client federated IDS on non-IID partitions of CICIoT2023 \cite{neto2023}, how much detection performance is lost when one client flips attack labels to benign, and does coordinate-wise trimmed mean recover it? \emph{Hypotheses:} (H1) FedAvg macro F1 falls by more than 3 points versus the paired clean run; (H2) trimmed mean recovers at least half of that loss.
+
+\emph{Changes after Milestone 2 feedback.} (1)~The primary comparison is frozen and evaluated once on held-out files; robustness checks are reported separately as exploratory (Sec.~\ref{sec:design}). (2)~Training budgets and the exact Krum/multi-Krum scoring and selection are stated (Sec.~\ref{sec:method}). (3)~Results report the full detection trade-off: false alarms next to missed attacks, supports, paired 95\% intervals, PR-AUC and per-family analysis (Secs.~\ref{sec:primary}--\ref{sec:errors}). (4)~We no longer claim the defenses \emph{detect} the attacker: we report how often its update is actually excluded, and we vary multi-Krum's $f$ (Sec.~\ref{sec:defenses}). (5)~The capture-independence limitation and the chronology of test-set access are restated (Sec.~\ref{sec:split}).
+
+\section{Data}
+
+\subsection{Subset}
+We read all 63 MERGED\_CSV files (45,019,234 rows; 9 rows with an empty label dropped). From each file we sample at most 1,429 rows per family (575,321 rows), then remove 19 inf/NaN rows, 27,282 exact (feature+label) duplicates and 14,033 rows whose features occur with conflicting labels, \emph{before} splitting. Each family is capped at 45,000 rows; Web (23,615) and BruteForce (12,509) are kept whole. The subset has 306,124 rows. \emph{Its prevalence is capped by design}: Benign is 2.3\% of the raw release but 14.7\% of the subset, and DDoS 72.3\% versus 14.7\%. Every rate below is therefore conditional on this capped mix and should not be read as a deployment base rate.
+
+\begin{table*}[t]
+\caption{Grouped split (whole files) and per-family supports}
+\label{tab:split}
+\centering\footnotesize
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}lrrrrrrrrrrr@{}}
+\toprule
+Split & Files & Rows & Share & Benign & DDoS & DoS & Recon & Web & BruteForce & Spoofing & Mirai \\
+\midrule
+Train & 44 & 214,725 & 70.1\% & 31,434 & 31,443 & 31,335 & 31,648 & 16,791 & 8,941 & 31,730 & 31,403 \\
+Validation & 6 & 30,045 & 9.8\% & 4,375 & 4,505 & 4,525 & 4,253 & 2,468 & 1,301 & 4,312 & 4,306 \\
+Test & 13 & 61,354 & 20.0\% & 9,191 & 9,052 & 9,140 & 9,099 & 4,356 & 2,267 & 8,958 & 9,291 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Grouped split and test-set access}\label{sec:split}
+Each source file goes entirely into one split, so fractions move in steps of about $1/63 \approx 1.6\%$ of the rows. Of 2,000 seeded file assignments we keep the one closest to 70/10/20 and to the overall family mix (Table~\ref{tab:split}); the file list and per-file counts are in \texttt{split\_files.csv}.
+
+\emph{Independence.} Every file contains all eight families and the release has no capture id, IP or timestamp, so we cannot verify that files are independent captures, and a single capture may span several files. A nearest-neighbour diagnostic shows test rows are about as close to their nearest training row (median 0.120, standardized features) as training rows are to each other (0.131). This is \emph{consistent with} shared captures but does not prove them: independent samples from similar traffic would give similar distances. Results should be read as generalization within one testbed, not to unseen captures.
+
+\emph{Chronology of test-set access.} Before any model was trained, data preparation used all files, including the test files, for (i)~the deduplication and conflicting-label removal, (ii)~the split search, which balances the family mix across splits, and (iii)~feature-integrity checks (columns, inf/NaN, duplicates) and the nearest-neighbour diagnostic above. The diagnostic was computed after the split was fixed and did not change the split, features, model or any setting; it only informed the limitation above. Held-out rows are assigned to clients with the frozen per-family Dirichlet proportions, which uses their labels; this is label-informed benchmark construction, not a rule a deployed system could use. No model was evaluated on test rows, and no test predictions were inspected, until the single final evaluation in Sec.~\ref{sec:primary}. Every setting was chosen on validation data.
+
+\subsection{Features}
+The documentation lists 46 flow features; our release has 39 (Table~\ref{tab:features}), checked on every run. We do no feature selection: none of the 39 is an identifier, the 8 missing ones are not in the files, and selecting on our own data would add a leakage-prone tuning step. Each feature gets $\mathrm{sign}(x)\log(1+|x|)$, then standardization fit on the training pool.
+
+\begin{table}[t]
+\caption{Official 46 features $\rightarrow$ 39 model inputs}
+\label{tab:features}
+\centering\footnotesize
+\begin{tabular}{@{}p{0.26\columnwidth}p{0.66\columnwidth}@{}}
+\toprule
+Status & Features \\
+\midrule
+Kept (37) & Header\_Length, Protocol Type, Rate, 7 flag numbers, ack/syn/fin/rst counts, HTTP, HTTPS, DNS, Telnet, SMTP, SSH, IRC, TCP, UDP, DHCP, ARP, ICMP, IPv, LLC, Tot sum, Min, Max, AVG, Std, Tot size, IAT, Number, Variance \\
+Renamed (1) & Duration (TTL) $\rightarrow$ Time\_To\_Live \\
+Added (1) & IGMP \\
+Not in release (8) & flow\_duration, Srate, Drate, urg\_count, Magnitue, Radius, Covariance, Weight \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Methodology}\label{sec:method}
+
+\subsection{Clients and threat model}
+Ten clients are formed by Dirichlet label skew ($\alpha=0.5$) \cite{hsu2019}; partition checks pass (11,262--31,560 rows per client; largest single-family share 0.83), while k-means fails them. The attacker is fixed for every seed and condition: the client with the most attack rows, client~5 (31,560 rows, 14.7\% of the pool, mostly Spoofing and DDoS). Per seed it relabels 50\% of each of its attack families as Benign (about 15,460 rows, 7.2\% of the pool), reuses the same rows every round, and otherwise trains and communicates honestly. Evaluation always uses clean labels.
+
+\subsection{Model and training budget}
+Every condition uses the same MLP 39--128--64--8 (ReLU, dropout 0.1; 13,896 parameters), Adam ($\mathrm{lr}=10^{-3}$, default betas), batch 256, unweighted cross-entropy and the model after the last epoch or round (no early stopping). Table~\ref{tab:budget} compares the budgets. Both settings use each training row 30 times (6.44\,M example passes); they differ in optimizer steps and in how updates are combined. FL runs in our own single-process simulation (Flower \cite{beutel2020} deprecated its simulation API). Each round moves 1.11\,MB of float32 weights (33.4\,MB per run); a run takes about 33\,s on a MacBook Pro CPU.
+
+\begin{table}[t]
+\caption{Training budget, centralized vs.\ federated}
+\label{tab:budget}
+\centering\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+& Centralized & Federated (10 clients) \\
+\midrule
+Training rows & 214,725 pooled & 11,262--31,560 per client \\
+Passes over data & 30 epochs & 30 rounds $\times$ 1 local epoch \\
+Example passes & 6.44\,M & 6.44\,M \\
+Optimizer steps & 839/epoch, 25,170 total & 44--124 per client per round \\
+& & (843/round summed) \\
+Adam state & kept for 30 epochs & reset every round \\
+Global updates & 25,170 & 30 aggregations \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Aggregation rules}
+With $n=10$ client models $w_1,\dots,w_n$, all trained from the same global model in a round, so distances between models equal distances between updates:
+\begin{itemize}
+\item \emph{FedAvg}: $\sum_i \frac{n_i}{N} w_i$, weighted by client size $n_i$.
+\item \emph{Unweighted mean}: $\frac{1}{n}\sum_i w_i$; FedAvg$\rightarrow$mean isolates size weighting.
+\item \emph{Trimmed mean} ($\beta=0.2$): per coordinate, drop the $k=\lfloor\beta n\rfloor=2$ highest and 2 lowest values and average the other 6.
+\item \emph{Median}: per coordinate, the median of the 10 values.
+\item \emph{Krum} \cite{blanchard2017} with $f=2$: each client gets the score $s_i=\sum_{j\in\mathcal{N}_i}\lVert w_i-w_j\rVert_2^2$, where $\mathcal{N}_i$ holds its $n-f-2=6$ nearest other clients (squared Euclidean distance over all 13,896 parameters). Krum keeps the single client with the lowest score.
+\item \emph{Multi-Krum} with $f=2$, $m=n-f=8$: same scores; the 8 lowest-scoring clients are kept and averaged \emph{without} size weighting, and the 2 highest-scoring clients are excluded that round. Ties are broken by client index.
+\end{itemize}
+$f$ is the number of attackers the rule assumes. With one real attacker, $f=2$ \emph{overestimates} it, so multi-Krum also excludes at least one honest client every round; Sec.~\ref{sec:defenses} varies $f$.
+
+\subsection{Design: primary vs.\ exploratory}\label{sec:design}
+\emph{Primary (frozen, confirmatory).} Centralized, FedAvg on IID clients, and the six rules on Dirichlet clients, each clean and attacked, with run seeds 42--46. The data seed fixes subset, split and partition; run seeds change initialization, batch order and poisoned rows, and same-seed runs start from identical weights (checked by a weight hash), so effects are paired differences. We report mean $\pm$ sample std over seeds and a 95\% $t$-interval of the paired difference ($t_{0.975,4}=2.776$). Settings were frozen after Milestone~2 and these runs were then evaluated once on the test files. Re-running them reproduced the Milestone~2 validation numbers exactly \tbd{confirm: check\_reproduction.py}.
+
+\emph{Exploratory.} Everything else: other attackers, attack strengths, a Recon-only attack, 2--3 attackers, 20 clients, 60 rounds, a class-balanced loss, removing IAT, the multi-Krum $f$ sweep and extra multi-Krum seeds. These use seeds 42--44 and validation data only, were chosen after seeing the primary validation results, and are not used to support the hypotheses.
+
+\subsection{Metrics}\label{sec:metrics}
+\emph{Macro F1} averages per-family F1 over families with at least one true row. \emph{Per-family PR-AUC} is one-vs-rest average precision with that family's softmax probability as the score; \emph{macro PR-AUC} averages it over families with at least one positive and one negative row; families without support are excluded, never scored 0 or 1. Binary \emph{FNR} (missed attacks) is the share of attack rows predicted Benign; \emph{FPR} (false alarms) is the share of benign rows predicted as any attack. Per family we also report recall, precision and the share predicted Benign (the attacker's target).
+
+\section{Primary Results}\label{sec:primary}
+
+\begin{table*}[t]
+\caption{Primary comparison on validation (5 seeds): clean and attacked values (\%, mean over seeds; std in the released tables) and paired change under attack (points, mean [95\% CI]). Supports: 4,375 benign and 25,670 attack rows.}
+\label{tab:primary}
+\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}l ccc ccc ccc ccc@{}}
+\toprule
+& \multicolumn{3}{c}{Macro F1} & \multicolumn{3}{c}{Missed attacks (FNR)} & \multicolumn{3}{c}{False alarms (FPR)} & \multicolumn{3}{c}{Macro PR-AUC} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}\cmidrule(l){11-13}
+Rule & Clean & Att. & $\Delta$ [95\% CI] & Clean & Att. & $\Delta$ [95\% CI] & Clean & Att. & $\Delta$ [95\% CI] & Clean & Att. & $\Delta$ [95\% CI] \\
+\midrule
+Centralized & 74.2 & -- & -- & 6.9 & -- & -- & 20.0 & -- & -- & 81.3 & -- & -- \\
+FedAvg, IID & 71.0 & -- & -- & 7.5 & -- & -- & 21.9 & -- & -- & 77.6 & -- & -- \\
+\midrule
+FedAvg & 69.3 & 68.2 & $-1.1$ [$-1.5$, $-0.6$] & 7.1 & 10.5 & $+3.4$ [$+3.1$, $+3.6$] & 25.4 & 17.6 & $-7.8$ [$-9.0$, $-6.7$] & 75.9 & 75.3 & $-0.6$ [$-0.7$, $-0.5$] \\
+Unweighted mean & 69.1 & 68.3 & $-0.8$ [$-1.0$, $-0.6$] & 8.1 & 10.4 & $+2.3$ [$+2.0$, $+2.6$] & 23.7 & 18.8 & $-4.9$ [$-5.9$, $-3.8$] & 75.5 & 75.1 & $-0.4$ [$-0.4$, $-0.3$] \\
+Trimmed mean & 68.9 & 67.8 & $-1.1$ [$-1.5$, $-0.8$] & 8.2 & 10.3 & $+2.1$ [$+1.9$, $+2.2$] & 23.1 & 18.7 & $-4.4$ [$-4.8$, $-3.9$] & 75.7 & 75.4 & $-0.3$ [$-0.4$, $-0.2$] \\
+Median & 68.8 & 67.6 & $-1.2$ [$-1.6$, $-0.7$] & 8.4 & 10.5 & $+2.1$ [$+1.6$, $+2.6$] & 22.7 & 18.3 & $-4.4$ [$-5.3$, $-3.5$] & 75.8 & 75.5 & $-0.3$ [$-0.3$, $-0.2$] \\
+Krum & 62.9 & 61.2 & $-1.7$ [$-3.3$, $-0.0$] & 11.5 & 13.4 & $+1.9$ [$-2.5$, $+6.3$] & 18.3 & 14.9 & $-3.4$ [$-14.7$, $+8.0$] & 73.5 & 73.1 & $-0.4$ [$-0.6$, $-0.2$] \\
+Multi-Krum & 66.6 & 68.0 & $+1.4$ [$-1.0$, $+3.8$] & 8.8 & 9.9 & $+1.2$ [$-0.3$, $+2.6$] & 21.2 & 20.1 & $-1.1$ [$-3.5$, $+1.3$] & 75.9 & 75.5 & $-0.3$ [$-0.6$, $-0.1$] \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table}[t]
+\caption{Primary comparison on the held-out test files (5 seeds; support \tbd{benign}/\tbd{attack} rows). Paired change under attack, points, mean [95\% CI]}
+\label{tab:test}
+\centering\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Rule & $\Delta$ Macro F1 & $\Delta$ FNR & $\Delta$ FPR & Attacked FNR / FPR \\
+\midrule
+FedAvg & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+Unweighted mean & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+Trimmed mean & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+Median & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+Krum & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+Multi-Krum & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\emph{Hypotheses.} Federated training costs 3.2 macro-F1 points against centralized training at an equal number of example passes (IID clients), and label skew another 1.7 (Table~\ref{tab:primary}). The attacker lowers FedAvg's macro F1 by $1.09\pm0.37$ points (95\% CI $0.63$--$1.54$), so \textbf{H1 is not supported}. Trimmed mean loses as much ($-1.1$) and ends $0.43\pm0.21$ points below FedAvg under attack, so \textbf{H2 is not supported}. On the test files the attack costs FedAvg \tbd{$\Delta$F1} points and the conclusions \tbd{hold / change} (Table~\ref{tab:test}).
+
+\emph{The detection trade-off.} The attack does not simply degrade the detector; it moves its operating point. Under FedAvg, missed attacks rise by $3.4$ points (7.1\%$\rightarrow$10.5\%, +48\% relative) while false alarms on benign traffic fall by $7.8$ points (25.4\%$\rightarrow$17.6\%). Neither number alone describes the harm: the attacked model raises fewer alarms, but more of the alarms it fails to raise are real attacks. In absolute validation counts, about 865 more attack rows are missed and about 343 fewer benign rows are flagged. Because macro F1 averages per-family F1, these errors partly cancel. Macro PR-AUC, which does not depend on the decision threshold, falls by only $0.6$ points: the ranking of rows by each family's score barely changes, and the attack acts mainly on the benign decision boundary.
+
+\emph{Defenses.} Every robust rule raises missed attacks less than FedAvg, but mainly because its clean miss rate is already higher (8.1--8.8\% vs.\ 7.1\%). Under attack, FedAvg, the unweighted mean, trimmed mean and median all end at 10.3--10.5\% missed attacks and 17.6--18.8\% false alarms. Dropping size weighting changes attacked macro F1 by $+0.14\pm0.31$ points and trimming on top by $-0.57\pm0.20$. Krum, which keeps a single client, is poor even clean (62.9). Multi-Krum's clean runs vary by $\pm$1.9 F1 points across seeds, so its apparent F1 \emph{gain} under attack has an interval that includes zero (Sec.~\ref{sec:defenses}).
+
+\section{Error Analysis}\label{sec:errors}
+
+\begin{table*}[t]
+\caption{Per-family validation analysis, FedAvg (5 seeds): recall, precision, PR-AUC and share of rows predicted Benign, clean $\rightarrow$ attacked (\%). Support = true rows.}
+\label{tab:families}
+\centering\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrcccc@{}}
+\toprule
+Family & Support & Recall & Precision & PR-AUC & Predicted Benign \\
+\midrule
+Benign & 4,375 & 74.6 $\rightarrow$ 82.4 & 64.2 $\rightarrow$ 57.3 & 72.4 $\rightarrow$ 71.9 & (correct class) \\
+DDoS & 4,505 & 74.6 $\rightarrow$ 71.4 & 83.0 $\rightarrow$ 85.5 & 90.3 $\rightarrow$ 90.2 & 0.0 $\rightarrow$ 0.0 \\
+DoS & 4,525 & 84.7 $\rightarrow$ 87.9 & 77.0 $\rightarrow$ 75.5 & 85.9 $\rightarrow$ 85.7 & 0.0 $\rightarrow$ 0.0 \\
+Recon & 4,253 & 72.7 $\rightarrow$ 68.2 & 58.8 $\rightarrow$ 60.3 & 73.6 $\rightarrow$ 73.0 & 13.2 $\rightarrow$ 19.8 \\
+Web & 2,468 & 31.9 $\rightarrow$ 29.9 & 54.0 $\rightarrow$ 53.5 & 48.2 $\rightarrow$ 46.6 & 15.5 $\rightarrow$ 21.7 \\
+BruteForce & 1,301 & 35.8 $\rightarrow$ 33.6 & 74.8 $\rightarrow$ 79.0 & 55.5 $\rightarrow$ 55.2 & 20.4 $\rightarrow$ 27.8 \\
+Spoofing & 4,312 & 72.8 $\rightarrow$ 64.8 & 73.4 $\rightarrow$ 76.2 & 81.2 $\rightarrow$ 79.8 & 14.2 $\rightarrow$ 22.0 \\
+Mirai & 4,306 & 99.5 $\rightarrow$ 99.5 & 99.8 $\rightarrow$ 99.7 & 100.0 $\rightarrow$ 100.0 & 0.0 $\rightarrow$ 0.0 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{confusion_fedavg.png}
+\caption{Mean validation confusion matrices (\% of each true family, 5 seeds), FedAvg clean and attacked. \tbd{generated by final\_analysis.py}}
+\label{fig:confusion}
+\end{figure}
+
+\emph{Per family.} The attack hits exactly the four families that already resemble benign traffic (Table~\ref{tab:families}, Fig.~\ref{fig:families}). Under FedAvg the share predicted Benign rises by 6.2 (Web) to 7.8 (Spoofing) points; DDoS, DoS and Mirai are essentially never predicted Benign, attacked or not. Benign recall rises from 74.6 to 82.4\% while benign precision falls from 64.2 to 57.3\%: the model calls more rows Benign, and more of them are attacks. Per-family PR-AUC changes by at most 1.6 points, so the attack shifts thresholds more than it degrades ranking. BruteForce, of which the attacker holds only 154 rows, rises almost as much as Spoofing, its largest family: the shared benign boundary shifts, not only the attacker's own families.
+
+\emph{Errors that are not the attack.} The clean model's largest errors are unrelated to poisoning. Web and BruteForce recall is low even clean (32\% and 36\%); they are the two smallest families (Table~\ref{tab:split}) and are confused with Benign and with each other \tbd{confirm from confusion matrix}. DDoS and DoS rows are never predicted Benign, so their misses (25\% and 15\% clean) are confusions with other attack families, mostly each other \tbd{confirm}; the attack and the defenses move this DDoS/DoS trade-off (trimmed mean: DDoS recall 60\%, DoS 97\%) without changing the binary miss rate. For an IDS these confusions matter less than attacks predicted Benign, which is why we report FNR and the predicted-Benign share separately.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{families_benign.png}
+\caption{Share of each family's validation rows predicted Benign (mean over 5 seeds, 3 for the exploratory Recon-only attack; bars show the range). DDoS, DoS and Mirai are essentially never predicted Benign ($\leq$0.02\%) and are omitted.}
+\label{fig:families}
+\end{figure*}
+
+\emph{Per client.} Every client's held-out miss rate rises under attack (Fig.~\ref{fig:clientfnr}), by 0.7--6.5 points under FedAvg (mean 3.6). The largest increases are at clients 1, 4 and 8, whose traffic is mostly Recon, Web and BruteForce, not at the attacker: the harm is shared. Label skew matters more than the attack for the worst-off client, whose macro F1 drops by about 0.22 from IID to non-IID clients while the attack changes it by less than 0.02.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{clients_fnr.png}
+\caption{Per-client increase in missed attacks (binary FNR, attacked minus clean, same rule and seed; bars show the range over seeds).}
+\label{fig:clientfnr}
+\end{figure}
+
+\section{What the Defenses Do With the Attacker's Update}\label{sec:defenses}
+We log, every round, each client's Krum rank, the share of its coordinates that fall in the trimmed tails and, for Krum and multi-Krum, which clients were kept. These describe which updates looked \emph{atypical}; they are not a detection accuracy, and they do not measure how much an update moves the final predictions.
+
+\emph{Atypical, not identified.} The attacker's update is usually atypical: its mean Krum rank is 8.9 of 9, and 68\% of its coordinates fall in the trimmed tails versus 37\% on average for honest clients. But honest clients can be just as atypical: client~0 has 61\% of its coordinates in the tails with no attack, because its data are unusual (Dirichlet skew). A high tail share or rank therefore does not reliably separate malicious from honest clients.
+
+\emph{Actual exclusion.} Table~\ref{tab:exclusion} reports how often each rule actually removed the attacker. Multi-Krum with $f=2$ excludes the attacker in \tbd{x}\% of rounds and each honest client in \tbd{y}\% on average (up to \tbd{z}\% for client \tbd{c}). Because $f=2$ assumes one more attacker than there is, at least one honest client is excluded every round; when that is the attacker's main Spoofing peer, Spoofing gets worse (Spoofing predicted Benign rises to 24.9\% under multi-Krum vs.\ 22.0\% under FedAvg).
+
+\begin{table}[t]
+\caption{How often updates are removed (primary attacked runs, 5 seeds)}
+\label{tab:exclusion}
+\centering\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Rule & Measure & Attacker & Honest mean & Honest max \\
+\midrule
+Krum & rounds excl. & \tbd{} & \tbd{} & \tbd{} \\
+Multi-Krum ($f=2$) & rounds excl. & \tbd{} & \tbd{} & \tbd{} \\
+Trimmed mean & coords.\ trimmed & \tbd{68\%} & \tbd{37\%} & \tbd{61\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\emph{Varying multi-Krum's $f$ (exploratory).} Multi-Krum excludes $f$ clients per round, so $f$ encodes a guess of the number of attackers. Table~\ref{tab:fsweep} runs $f=1,\dots,4$ against 0--3 real attackers (seeds 42--44): $f$ smaller than, equal to and larger than the true number. \tbd{Describe: e.g. underestimating lets attackers through (FNR rises), overestimating removes honest data (clean F1 falls), and whether $f$ = true count is best.}
+
+\begin{table}[t]
+\caption{Exploratory: multi-Krum with $f$ excluded clients vs.\ the true number of attackers (validation, 3 seeds). Change in missed attacks (points) vs.\ the clean run with the same $f$; attacker exclusion rate in parentheses}
+\label{tab:fsweep}
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+True attackers & $f=1$ & $f=2$ & $f=3$ & $f=4$ \\
+\midrule
+0 (clean F1) & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+1 & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+2 & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+3 & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+\bottomrule
+\multicolumn{5}{@{}p{0.95\columnwidth}@{}}{Diagonal: $f$ equals the true number. Above it: $f$ overestimates; below: underestimates.}
+\end{tabular}
+\end{table}
+
+\emph{Seed variability.} With ten seeds, multi-Krum's clean macro F1 is \tbd{mean $\pm$ std} and its paired change under attack \tbd{mean [CI]} (exploratory), compared with $\pm$1.9 over the five primary seeds.
+
+\section{Exploratory Robustness Checks}\label{sec:checks}
+These checks were chosen after the primary validation results and use validation data only (Table~\ref{tab:checks}); they show where the primary pattern holds, not new confirmatory evidence.
+
+\begin{table}[t]
+\caption{Exploratory checks: paired change under attack, macro F1 / missed attacks (points; validation; 3 seeds unless noted)}
+\label{tab:checks}
+\centering\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Setting & FedAvg & Unw.\ mean & Trimmed & Multi-Krum \\
+\midrule
+Primary (5 seeds) & $-1.1$/$+3.4$ & $-0.8$/$+2.3$ & $-1.1$/$+2.1$ & $+1.4$/$+1.2$ \\
+\midrule
+Typical-size attacker (0) & $-1.4$/$+2.9$ & $-1.0$/$+3.2$ & $-0.6$/$+2.0$ & $-2.6$/$+1.2$ \\
+Random attackers (6, 2, 3)$^a$ & $-0.5$/$+1.0$ & $-0.7$/$+1.8$ & $-0.5$/$+1.3$ & $-0.5$/$+0.4$ \\
+25\% of rows flipped & $-0.6$/$+1.6$ & -- & $-0.8$/$+1.2$ & $+0.5$/$+1.8$ \\
+100\% of rows flipped & $\mathbf{-4.7}$/$\mathbf{+11.2}$ & -- & $-2.1$/$+4.0$ & $+0.5$/$+1.9$ \\
+Recon$\rightarrow$Benign only (1) & $+0.0$/$+3.8$ & $-0.6$/$+3.6$ & $-0.4$/$+3.3$ & $-0.8$/$+1.1$ \\
+2 attackers (5, 9) & $-2.5$/$+7.4$ & $-1.8$/$+5.0$ & $-2.0$/$+4.2$ & -- \\
+3 attackers (5, 7, 9)$^b$ & $-4.1$/$+11.5$ & $-2.8$/$+7.4$ & $-3.4$/$+7.3$ & -- \\
+20 clients, 2 attackers & $-1.2$/$+2.8$ & $-0.6$/$+1.3$ & $-1.0$/$+1.0$ & $+0.4$/$+1.6$ \\
+60 rounds & $-1.0$/$+2.8$ & -- & $-1.2$/$+1.8$ & -- \\
+Class-balanced loss & $-0.3$/$+3.3$ & -- & $-1.0$/$+1.8$ & $-2.5$/$-1.5$ \\
+No IAT feature (5 seeds) & $-1.1$/$+4.1$ & -- & -- & -- \\
+\bottomrule
+\multicolumn{5}{@{}p{0.98\columnwidth}@{}}{$^a$Mean of three seeded draws. $^b$Stress test: more attackers than values trimmed per side. Numbers in parentheses: attacking clients.}
+\end{tabular}
+\end{table}
+
+\emph{Attacker size vs.\ poisoning.} Our primary attacker is also the largest client. A typical-sized attacker (client~0, 22,711 rows) does almost the same damage, while randomly drawn clients do much less. Client~3 is larger than client~0 but holds 22\% fewer attack rows and does a third of the damage: in these runs damage follows the number of poisoned rows more than client size.
+
+\emph{Strength and targeting.} Flipping 25, 50 and 100\% of the attacker's attack rows costs FedAvg 0.6, 1.1 and 4.7 F1 points, so H1's threshold is crossed only by the strongest attack; there trimmed mean cuts the increase in missed attacks from $+11.2$ to $+4.0$ points and multi-Krum to $+1.9$. A Recon-only attack (client~1, all its Recon rows) leaves macro F1 unchanged ($+0.01$) while Recon predicted Benign rises from 13\% to 25\%; multi-Krum holds it at 16\%, trimmed mean at 23\%.
+
+\emph{Other settings.} More attackers raise the damage steadily (3 is a stress test). Twenty clients, 60 rounds, removing IAT and a class-balanced loss (which raises BruteForce recall from 43\% to 63\%) all leave the attack's effect on FedAvg at $+2.8$ to $+4.1$ points of missed attacks.
+
+\section{Discussion and Limitations}
+With nine honest clients holding 85\% of the data, a 50\% label flip by one client shifts the benign decision boundary rather than breaking the model. The harm is a trade: fewer false alarms, more missed attacks, concentrated in the four families that resemble benign traffic, and spread across all clients. Macro F1 and PR-AUC barely register it; FNR, FPR and per-family predicted-Benign shares do. A targeted flip is invisible to macro F1 altogether. Per-coordinate rules end at the same miss rate as FedAvg; whole-update rules can exclude the attacker but also exclude honest clients and their data, and their effect depends on $f$. The pilot's 12-point loss reflected its small subset and 5 rounds.
+
+\emph{Limitations.} One lab testbed with simulated clients; files whose independence cannot be verified; capped class prevalence, so rates are not deployment base rates; one attack family (label flipping) with a fixed attacker; five seeds for the primary comparison and three for exploratory checks, enough for paired comparisons but not distributional claims; and validation-only exploratory results.
+
+\emph{Future work.} Defenses that down-weight rather than exclude atypical clients, monitoring per-family miss rates during training, and a second dataset.
+
+\begin{thebibliography}{00}
+\itemsep 0pt
+\bibitem{mcmahan2017} B. McMahan \emph{et al.}, ``Communication-efficient learning of deep networks from decentralized data,'' \emph{Proc. AISTATS}, 2017.
+\bibitem{tolpegin2020} V. Tolpegin, S. Truex, M. E. Gursoy, and L. Liu, ``Data poisoning attacks against federated learning systems,'' \emph{Proc. ESORICS}, 2020.
+\bibitem{yin2018} D. Yin, Y. Chen, K. Ramchandran, and P. Bartlett, ``Byzantine-robust distributed learning,'' \emph{Proc. ICML}, 2018.
+\bibitem{blanchard2017} P. Blanchard, E. M. El Mhamdi, R. Guerraoui, and J. Stainer, ``Machine learning with adversaries: Byzantine tolerant gradient descent,'' \emph{Proc. NeurIPS}, 2017.
+\bibitem{neto2023} E. C. P. Neto \emph{et al.}, ``CICIoT2023: A real-time dataset and benchmark for large-scale attacks in IoT environment,'' \emph{Sensors}, vol.~23, no.~13, 2023.
+\bibitem{hsu2019} T.-M. H. Hsu, H. Qi, and M. Brown, ``Measuring the effects of non-identical data distribution for federated visual classification,'' arXiv:1909.06335, 2019.
+\bibitem{beutel2020} D. J. Beutel \emph{et al.}, ``Flower: A friendly federated learning framework,'' arXiv:2007.14390, 2020.
+\end{thebibliography}
+
+\end{document}
