@@ -1,3 +1,3 @@
-# Final report (draft)
+# Final report
 
-`final_report.tex` (IEEEtran). Red `[...]` markers are numbers from `scripts/run_final.sh` (test set, multi-Krum f sweep, exclusion log, confusion matrix); copy `results_final/final/confusion_fedavg.png` here before building.
+`final_report.tex` (IEEEtran) and `final_report.pdf`. Numbers come from `scripts/run_final.sh` (results_final, results_krum_sweep, results_mk_seeds).

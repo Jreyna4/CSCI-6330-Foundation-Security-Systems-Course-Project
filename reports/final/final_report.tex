@@ -7,8 +7,6 @@
 \usepackage{url}
 \usepackage{xcolor}
 \def\UrlFont{\footnotesize\ttfamily}
-% Numbers that come from scripts/run_final.sh (test set, f sweep, exclusion
-% log). Replace every \tbd{...} before submitting.
 \newcommand{\tbd}[1]{\textcolor{red}{\textbf{[#1]}}}
 
 \begin{document}
@@ -25,7 +23,7 @@
 \maketitle
 
 \begin{abstract}
-We simulate a ten-client federated intrusion detector on CICIoT2023 (all 63 files, 306,124 flows) and measure what one label-flipping client costs and whether robust aggregation recovers it. The primary comparison, frozen before testing, pairs clean and attacked runs of six aggregation rules over five seeds and evaluates them once on held-out files. One client relabeling half of its attack rows as benign lowers FedAvg's validation macro F1 by only $1.1$ points (95\% CI $0.6$--$1.5$), so our 3-point hypothesis is not supported, and trimmed mean does not recover the loss. Macro F1 hides a detection trade-off: missed attacks rise from 7.1\% to 10.5\% while benign false alarms fall from 25.4\% to 17.6\%, and the extra misses fall almost entirely on Recon, Web, BruteForce and Spoofing. Ranking quality (macro PR-AUC) barely moves, so the attack mainly shifts the benign decision boundary. Robust rules flag the attacker's update as atypical but end at the same miss rate as FedAvg; we report how often multi-Krum actually excludes the attacker and how its exclusion parameter $f$ changes the outcome.
+We simulate a ten-client federated intrusion detector on CICIoT2023 (all 63 files, 306,124 flows) and measure what one label-flipping client costs and whether robust aggregation recovers it. The primary comparison pairs clean and attacked runs of six aggregation rules over five seeds; it was frozen, reproduced exactly, and evaluated once on held-out files. One client relabeling half of its attack rows as benign lowers FedAvg's macro F1 by only $1.0$ points on the test files (95\% CI $0.6$--$1.4$; validation $1.1$), so our 3-point hypothesis is not supported, and trimmed mean does not recover the loss. Macro F1 hides a detection trade-off: missed attacks rise from 7.1\% to 10.5\% while benign false alarms fall from 27.4\% to 19.0\%, the extra misses fall on Recon, Web, BruteForce and Spoofing, and macro PR-AUC barely moves, so the attack mainly shifts the benign decision boundary. Robust rules mark the attacker's update as atypical but do not identify it reliably: multi-Krum excludes the attacker in 97\% of rounds but also an honest client in every round, and missed attacks still rise. Varying multi-Krum's assumed number of attackers shows that underestimating it is the costly mistake.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -127,7 +125,7 @@ With $n=10$ client models $w_1,\dots,w_n$, all trained from the same global mode
 $f$ is the number of attackers the rule assumes. With one real attacker, $f=2$ \emph{overestimates} it, so multi-Krum also excludes at least one honest client every round; Sec.~\ref{sec:defenses} varies $f$.
 
 \subsection{Design: primary vs.\ exploratory}\label{sec:design}
-\emph{Primary (frozen, confirmatory).} Centralized, FedAvg on IID clients, and the six rules on Dirichlet clients, each clean and attacked, with run seeds 42--46. The data seed fixes subset, split and partition; run seeds change initialization, batch order and poisoned rows, and same-seed runs start from identical weights (checked by a weight hash), so effects are paired differences. We report mean $\pm$ sample std over seeds and a 95\% $t$-interval of the paired difference ($t_{0.975,4}=2.776$). Settings were frozen after Milestone~2 and these runs were then evaluated once on the test files. Re-running them reproduced the Milestone~2 validation numbers exactly \tbd{confirm: check\_reproduction.py}.
+\emph{Primary (frozen, confirmatory).} Centralized, FedAvg on IID clients, and the six rules on Dirichlet clients, each clean and attacked, with run seeds 42--46. The data seed fixes subset, split and partition; run seeds change initialization, batch order and poisoned rows, and same-seed runs start from identical weights (checked by a weight hash), so effects are paired differences. We report mean $\pm$ sample std over seeds and a 95\% $t$-interval of the paired difference ($t_{0.975,4}=2.776$). Settings were frozen after Milestone~2 and these runs were then evaluated once on the test files. Re-running all 70 primary runs reproduced the Milestone~2 validation metrics exactly (largest difference $0$, identical initial weights).
 
 \emph{Exploratory.} Everything else: other attackers, attack strengths, a Recon-only attack, 2--3 attackers, 20 clients, 60 rounds, a class-balanced loss, removing IAT, the multi-Krum $f$ sweep and extra multi-Krum seeds. These use seeds 42--44 and validation data only, were chosen after seeing the primary validation results, and are not used to support the hypotheses.
 
@@ -147,8 +145,8 @@ $f$ is the number of attackers the rule assumes. With one real attacker, $f=2$ \
 \cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}\cmidrule(l){11-13}
 Rule & Clean & Att. & $\Delta$ [95\% CI] & Clean & Att. & $\Delta$ [95\% CI] & Clean & Att. & $\Delta$ [95\% CI] & Clean & Att. & $\Delta$ [95\% CI] \\
 \midrule
-Centralized & 74.2 & -- & -- & 6.9 & -- & -- & 20.0 & -- & -- & 81.3 & -- & -- \\
-FedAvg, IID & 71.0 & -- & -- & 7.5 & -- & -- & 21.9 & -- & -- & 77.6 & -- & -- \\
+Centralized & 74.2 & -- & -- & 6.9 & -- & -- & 19.9 & -- & -- & 81.3 & -- & -- \\
+FedAvg, IID & 71.0 & -- & -- & 7.5 & -- & -- & 21.9 & -- & -- & 77.5 & -- & -- \\
 \midrule
 FedAvg & 69.3 & 68.2 & $-1.1$ [$-1.5$, $-0.6$] & 7.1 & 10.5 & $+3.4$ [$+3.1$, $+3.6$] & 25.4 & 17.6 & $-7.8$ [$-9.0$, $-6.7$] & 75.9 & 75.3 & $-0.6$ [$-0.7$, $-0.5$] \\
 Unweighted mean & 69.1 & 68.3 & $-0.8$ [$-1.0$, $-0.6$] & 8.1 & 10.4 & $+2.3$ [$+2.0$, $+2.6$] & 23.7 & 18.8 & $-4.9$ [$-5.9$, $-3.8$] & 75.5 & 75.1 & $-0.4$ [$-0.4$, $-0.3$] \\
@@ -160,28 +158,28 @@ Multi-Krum & 66.6 & 68.0 & $+1.4$ [$-1.0$, $+3.8$] & 8.8 & 9.9 & $+1.2$ [$-0.3$,
 \end{tabular}
 \end{table*}
 
-\begin{table}[t]
-\caption{Primary comparison on the held-out test files (5 seeds; support \tbd{benign}/\tbd{attack} rows). Paired change under attack, points, mean [95\% CI]}
+\begin{table*}[t]
+\caption{Primary comparison on the held-out test files (5 seeds; 9,191 benign and 52,163 attack rows). Paired change under attack, points, mean [95\% CI]}
 \label{tab:test}
 \centering\footnotesize
-\setlength{\tabcolsep}{2.5pt}
+\setlength{\tabcolsep}{6pt}
 \begin{tabular}{@{}lcccc@{}}
 \toprule
-Rule & $\Delta$ Macro F1 & $\Delta$ FNR & $\Delta$ FPR & Attacked FNR / FPR \\
+Rule & $\Delta$ Macro F1 & $\Delta$ FNR & $\Delta$ FPR & Attacked FNR / FPR (\%) \\
 \midrule
-FedAvg & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
-Unweighted mean & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
-Trimmed mean & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
-Median & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
-Krum & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
-Multi-Krum & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+FedAvg & $-1.0$ [$-1.4$, $-0.6$] & $+3.3$ [$+3.1$, $+3.5$] & $-8.4$ [$-9.6$, $-7.2$] & 10.5 / 19.0 \\
+Unweighted mean & $-0.7$ [$-0.9$, $-0.4$] & $+2.2$ [$+1.9$, $+2.5$] & $-5.1$ [$-6.0$, $-4.3$] & 10.3 / 20.2 \\
+Trimmed mean & $-1.1$ [$-1.4$, $-0.7$] & $+2.0$ [$+1.8$, $+2.1$] & $-4.6$ [$-5.0$, $-4.1$] & 10.2 / 19.9 \\
+Median & $-1.2$ [$-1.7$, $-0.7$] & $+2.1$ [$+1.6$, $+2.6$] & $-4.5$ [$-5.6$, $-3.4$] & 10.4 / 19.6 \\
+Krum & $-2.1$ [$-3.9$, $-0.2$] & $+1.9$ [$-2.6$, $+6.4$] & $-3.2$ [$-15.0$, $+8.6$] & 13.1 / 16.0 \\
+Multi-Krum & $+1.2$ [$-1.0$, $+3.3$] & $+1.1$ [$-0.3$, $+2.4$] & $-1.3$ [$-4.1$, $+1.5$] & 9.8 / 21.5 \\
 \bottomrule
 \end{tabular}
-\end{table}
+\end{table*}
 
-\emph{Hypotheses.} Federated training costs 3.2 macro-F1 points against centralized training at an equal number of example passes (IID clients), and label skew another 1.7 (Table~\ref{tab:primary}). The attacker lowers FedAvg's macro F1 by $1.09\pm0.37$ points (95\% CI $0.63$--$1.54$), so \textbf{H1 is not supported}. Trimmed mean loses as much ($-1.1$) and ends $0.43\pm0.21$ points below FedAvg under attack, so \textbf{H2 is not supported}. On the test files the attack costs FedAvg \tbd{$\Delta$F1} points and the conclusions \tbd{hold / change} (Table~\ref{tab:test}).
+\emph{Hypotheses.} Federated training costs 3.2 macro-F1 points against centralized training at an equal number of example passes (IID clients), and label skew another 1.7 (Table~\ref{tab:primary}). The attacker lowers FedAvg's macro F1 by $1.09\pm0.37$ points (95\% CI $0.63$--$1.54$), so \textbf{H1 is not supported}. Trimmed mean loses as much ($-1.1$) and ends $0.43\pm0.21$ points below FedAvg under attack, so \textbf{H2 is not supported}. On the held-out test files, evaluated once, the conclusions hold (Table~\ref{tab:test}): the attack costs FedAvg $1.00$ points (95\% CI $0.62$--$1.38$), trimmed mean $1.08$, missed attacks rise from 7.1\% to 10.5\% and false alarms fall from 27.4\% to 19.0\%. Every paired change on test is within 0.6 points of its validation value.
 
-\emph{The detection trade-off.} The attack does not simply degrade the detector; it moves its operating point. Under FedAvg, missed attacks rise by $3.4$ points (7.1\%$\rightarrow$10.5\%, +48\% relative) while false alarms on benign traffic fall by $7.8$ points (25.4\%$\rightarrow$17.6\%). Neither number alone describes the harm: the attacked model raises fewer alarms, but more of the alarms it fails to raise are real attacks. In absolute validation counts, about 865 more attack rows are missed and about 343 fewer benign rows are flagged. Because macro F1 averages per-family F1, these errors partly cancel. Macro PR-AUC, which does not depend on the decision threshold, falls by only $0.6$ points: the ranking of rows by each family's score barely changes, and the attack acts mainly on the benign decision boundary.
+\emph{The detection trade-off.} The attack does not simply degrade the detector; it moves its operating point. On validation under FedAvg, missed attacks rise by $3.4$ points (7.1\%$\rightarrow$10.5\%, +48\% relative) while false alarms on benign traffic fall by $7.8$ points (25.4\%$\rightarrow$17.6\%). Neither number alone describes the harm: the attacked model raises fewer alarms, but more of the alarms it fails to raise are real attacks. In absolute validation counts, about 865 more attack rows are missed and about 343 fewer benign rows are flagged. Because macro F1 averages per-family F1, these errors partly cancel. Macro PR-AUC, which does not depend on the decision threshold, falls by only $0.6$ points: the ranking of rows by each family's score barely changes, and the attack acts mainly on the benign decision boundary.
 
 \emph{Defenses.} Every robust rule raises missed attacks less than FedAvg, but mainly because its clean miss rate is already higher (8.1--8.8\% vs.\ 7.1\%). Under attack, FedAvg, the unweighted mean, trimmed mean and median all end at 10.3--10.5\% missed attacks and 17.6--18.8\% false alarms. Dropping size weighting changes attacked macro F1 by $+0.14\pm0.31$ points and trimming on top by $-0.57\pm0.20$. Krum, which keeps a single client, is poor even clean (62.9). Multi-Krum's clean runs vary by $\pm$1.9 F1 points across seeds, so its apparent F1 \emph{gain} under attack has an interval that includes zero (Sec.~\ref{sec:defenses}).
 
@@ -211,13 +209,13 @@ Mirai & 4,306 & 99.5 $\rightarrow$ 99.5 & 99.8 $\rightarrow$ 99.7 & 100.0 $\righ
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{confusion_fedavg.png}
-\caption{Mean validation confusion matrices (\% of each true family, 5 seeds), FedAvg clean and attacked. \tbd{generated by final\_analysis.py}}
+\caption{Mean validation confusion matrices (\% of each true family, 5 seeds), FedAvg clean and attacked.}
 \label{fig:confusion}
 \end{figure}
 
 \emph{Per family.} The attack hits exactly the four families that already resemble benign traffic (Table~\ref{tab:families}, Fig.~\ref{fig:families}). Under FedAvg the share predicted Benign rises by 6.2 (Web) to 7.8 (Spoofing) points; DDoS, DoS and Mirai are essentially never predicted Benign, attacked or not. Benign recall rises from 74.6 to 82.4\% while benign precision falls from 64.2 to 57.3\%: the model calls more rows Benign, and more of them are attacks. Per-family PR-AUC changes by at most 1.6 points, so the attack shifts thresholds more than it degrades ranking. BruteForce, of which the attacker holds only 154 rows, rises almost as much as Spoofing, its largest family: the shared benign boundary shifts, not only the attacker's own families.
 
-\emph{Errors that are not the attack.} The clean model's largest errors are unrelated to poisoning. Web and BruteForce recall is low even clean (32\% and 36\%); they are the two smallest families (Table~\ref{tab:split}) and are confused with Benign and with each other \tbd{confirm from confusion matrix}. DDoS and DoS rows are never predicted Benign, so their misses (25\% and 15\% clean) are confusions with other attack families, mostly each other \tbd{confirm}; the attack and the defenses move this DDoS/DoS trade-off (trimmed mean: DDoS recall 60\%, DoS 97\%) without changing the binary miss rate. For an IDS these confusions matter less than attacks predicted Benign, which is why we report FNR and the predicted-Benign share separately.
+\emph{Errors that are not the attack.} The clean model's largest errors are unrelated to poisoning. Web and BruteForce recall is low even clean (32\% and 36\%); they are the two smallest families (Table~\ref{tab:split}), and the model mostly calls them Recon (35\% of Web rows, 26\% of BruteForce rows), then Benign (16\%, 20\%) and Spoofing (Fig.~\ref{fig:confusion}). DDoS and DoS rows are never predicted Benign, so their misses (25\% and 15\% clean) are confusions with each other (25\% of DDoS rows predicted DoS, 15\% of DoS rows predicted DDoS); the attack and the defenses move this DDoS/DoS trade-off (trimmed mean: DDoS recall 60\%, DoS 97\%) without changing the binary miss rate. Benign false alarms are mostly Recon (14.8\%) and Spoofing (7.4\%) predictions, and these are what the attack removes (10.8\% and 4.5\% under attack). For an IDS, confusions between attack families matter less than attacks predicted Benign, which is why we report FNR and the predicted-Benign share separately.
 
 \begin{figure*}[t]
 \centering
@@ -238,9 +236,9 @@ Mirai & 4,306 & 99.5 $\rightarrow$ 99.5 & 99.8 $\rightarrow$ 99.7 & 100.0 $\righ
 \section{What the Defenses Do With the Attacker's Update}\label{sec:defenses}
 We log, every round, each client's Krum rank, the share of its coordinates that fall in the trimmed tails and, for Krum and multi-Krum, which clients were kept. These describe which updates looked \emph{atypical}; they are not a detection accuracy, and they do not measure how much an update moves the final predictions.
 
-\emph{Atypical, not identified.} The attacker's update is usually atypical: its mean Krum rank is 8.9 of 9, and 68\% of its coordinates fall in the trimmed tails versus 37\% on average for honest clients. But honest clients can be just as atypical: client~0 has 61\% of its coordinates in the tails with no attack, because its data are unusual (Dirichlet skew). A high tail share or rank therefore does not reliably separate malicious from honest clients.
+\emph{Atypical, not identified.} The attacker's update is usually atypical: its mean Krum rank is 8.9 of 9, and 68\% of its coordinates fall in the trimmed tails versus 37\% on average for honest clients. But honest clients can be just as atypical: client~0 has 60\% of its coordinates in the tails in clean runs (57\% in attacked runs), because its data are unusual (Dirichlet skew). A high tail share or rank therefore does not reliably separate malicious from honest clients.
 
-\emph{Actual exclusion.} Table~\ref{tab:exclusion} reports how often each rule actually removed the attacker. Multi-Krum with $f=2$ excludes the attacker in \tbd{x}\% of rounds and each honest client in \tbd{y}\% on average (up to \tbd{z}\% for client \tbd{c}). Because $f=2$ assumes one more attacker than there is, at least one honest client is excluded every round; when that is the attacker's main Spoofing peer, Spoofing gets worse (Spoofing predicted Benign rises to 24.9\% under multi-Krum vs.\ 22.0\% under FedAvg).
+\emph{Actual exclusion.} Table~\ref{tab:exclusion} reports how often each rule actually removed the attacker. Multi-Krum with $f=2$ excludes the attacker in 29 of 30 rounds (96.7\%; it is kept only in round~1, when all models are still close) and honest clients in 11.5\% of rounds on average. But the second excluded slot goes to honest client~0, the client with the most unusual data, in \emph{every} round. In clean runs multi-Krum also excludes client~0 every round, and alternates its second exclusion between clients~2 and~4 (48\% and 45\% of rounds), which explains its seed-to-seed instability. Exclusion is therefore not free: under attack multi-Krum loses client~5's honest rows too (half of all Spoofing), so Spoofing recall falls (test: 65.9\%$\rightarrow$52.9\%) and missed attacks still rise by $1.2$ points even though the attacker is almost always out. Krum, which keeps one client, never selects the attacker but also discards 89\% of honest clients every round, and mostly trains on client~8 alone.
 
 \begin{table}[t]
 \caption{How often updates are removed (primary attacked runs, 5 seeds)}
@@ -249,16 +247,17 @@ We log, every round, each client's Krum rank, the share of its coordinates that 
 \setlength{\tabcolsep}{2.5pt}
 \begin{tabular}{@{}llccc@{}}
 \toprule
-Rule & Measure & Attacker & Honest mean & Honest max \\
+Rule & Measure & Attacker & Honest mean & Honest max$^a$ \\
 \midrule
-Krum & rounds excl. & \tbd{} & \tbd{} & \tbd{} \\
-Multi-Krum ($f=2$) & rounds excl. & \tbd{} & \tbd{} & \tbd{} \\
-Trimmed mean & coords.\ trimmed & \tbd{68\%} & \tbd{37\%} & \tbd{61\%} \\
+Krum & rounds excl. & 100\% & 89\% & 100\% \\
+Multi-Krum ($f=2$) & rounds excl. & 97\% & 11\% & 100\% \\
+Trimmed mean & coords.\ trimmed & 68\% & 37\% & 57\% \\
 \bottomrule
+\multicolumn{5}{@{}l@{}}{$^a$Honest client 0 in every case.}
 \end{tabular}
 \end{table}
 
-\emph{Varying multi-Krum's $f$ (exploratory).} Multi-Krum excludes $f$ clients per round, so $f$ encodes a guess of the number of attackers. Table~\ref{tab:fsweep} runs $f=1,\dots,4$ against 0--3 real attackers (seeds 42--44): $f$ smaller than, equal to and larger than the true number. \tbd{Describe: e.g. underestimating lets attackers through (FNR rises), overestimating removes honest data (clean F1 falls), and whether $f$ = true count is best.}
+\emph{Varying multi-Krum's $f$ (exploratory).} Multi-Krum excludes $f$ clients per round, so $f$ encodes a guess of the number of attackers. Table~\ref{tab:fsweep} runs $f=1,\dots,4$ against 0--3 real attackers (seeds 42--44): $f$ smaller than, equal to and larger than the true number. \emph{Underestimating is the costly mistake}: with three attackers, $f=1$ excludes an attacker in only 1\% of rounds and missed attacks rise by 7.7 points; $f=2$ excludes them 26\% of the time (+7.3). \emph{The right guess helps most for one or two attackers}: $+0.5$ with $f=1$ against one attacker (vs.\ $+1.8$ for our primary $f=2$) and $+0.9$ with $f=2$ against two. \emph{Overestimating costs honest data}: with $f=4$, a third of the honest clients are excluded each round, clean missed attacks rise from 8.3--8.8\% to 10.2\%, and against two attackers the miss rate falls only because false alarms rise by 7.9 points. With three attackers, $f=4$ (one too many) does best (+0.5), so a slight overestimate is safer than an underestimate. These are three-seed validation results and differences under about 1 point are within seed noise.
 
 \begin{table}[t]
 \caption{Exploratory: multi-Krum with $f$ excluded clients vs.\ the true number of attackers (validation, 3 seeds). Change in missed attacks (points) vs.\ the clean run with the same $f$; attacker exclusion rate in parentheses}
@@ -269,16 +268,16 @@ Trimmed mean & coords.\ trimmed & \tbd{68\%} & \tbd{37\%} & \tbd{61\%} \\
 \toprule
 True attackers & $f=1$ & $f=2$ & $f=3$ & $f=4$ \\
 \midrule
-0 (clean F1) & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
-1 & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
-2 & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
-3 & \tbd{} & \tbd{} & \tbd{} & \tbd{} \\
+0 (clean F1) & 67.6 & 67.2 & 67.4 & 67.8 \\
+1 & \textbf{+0.5} (97\%) & +1.8 (97\%) & +2.4 (100\%) & +0.8 (100\%) \\
+2 & +2.6 (46\%) & \textbf{+0.9} (93\%) & +2.5 (97\%) & $-1.4^{*}$ (97\%) \\
+3 & +7.7 (1\%) & +7.3 (26\%) & \textbf{+4.8} (55\%) & +0.5 (77\%) \\
 \bottomrule
-\multicolumn{5}{@{}p{0.95\columnwidth}@{}}{Diagonal: $f$ equals the true number. Above it: $f$ overestimates; below: underestimates.}
+\multicolumn{5}{@{}p{0.95\columnwidth}@{}}{Bold: $f$ equals the true number. Above the diagonal $f$ overestimates; below, underestimates. $^{*}$False alarms +7.9 points.}
 \end{tabular}
 \end{table}
 
-\emph{Seed variability.} With ten seeds, multi-Krum's clean macro F1 is \tbd{mean $\pm$ std} and its paired change under attack \tbd{mean [CI]} (exploratory), compared with $\pm$1.9 over the five primary seeds.
+\emph{Seed variability.} With ten seeds (exploratory), multi-Krum's clean macro F1 is $66.3\pm2.0$ and its attacked F1 $67.9\pm0.3$: the attacked runs are \emph{more} stable because the attacker and client~0 are excluded consistently, while the clean runs switch between excluding clients~2 and~4. The paired change under attack is $+1.6$ F1 points (95\% CI $0.1$--$3.1$) and $+1.2$ points of missed attacks ($0.3$--$2.0$): the F1 ``gain'' reflects an unstable clean baseline, not protection.
 
 \section{Exploratory Robustness Checks}\label{sec:checks}
 These checks were chosen after the primary validation results and use validation data only (Table~\ref{tab:checks}); they show where the primary pattern holds, not new confirmatory evidence.
@@ -317,7 +316,7 @@ No IAT feature (5 seeds) & $-1.1$/$+4.1$ & -- & -- & -- \\
 \emph{Other settings.} More attackers raise the damage steadily (3 is a stress test). Twenty clients, 60 rounds, removing IAT and a class-balanced loss (which raises BruteForce recall from 43\% to 63\%) all leave the attack's effect on FedAvg at $+2.8$ to $+4.1$ points of missed attacks.
 
 \section{Discussion and Limitations}
-With nine honest clients holding 85\% of the data, a 50\% label flip by one client shifts the benign decision boundary rather than breaking the model. The harm is a trade: fewer false alarms, more missed attacks, concentrated in the four families that resemble benign traffic, and spread across all clients. Macro F1 and PR-AUC barely register it; FNR, FPR and per-family predicted-Benign shares do. A targeted flip is invisible to macro F1 altogether. Per-coordinate rules end at the same miss rate as FedAvg; whole-update rules can exclude the attacker but also exclude honest clients and their data, and their effect depends on $f$. The pilot's 12-point loss reflected its small subset and 5 rounds.
+With nine honest clients holding 85\% of the data, a 50\% label flip by one client shifts the benign decision boundary rather than breaking the model. The harm is a trade: fewer false alarms, more missed attacks, concentrated in the four families that resemble benign traffic, and spread across all clients. Macro F1 and PR-AUC barely register it; FNR, FPR and per-family predicted-Benign shares do. A targeted flip is invisible to macro F1 altogether. All of this holds on held-out files evaluated once. Per-coordinate rules end at the same miss rate as FedAvg. Multi-Krum excludes the attacker in 97\% of rounds, yet missed attacks still rise, because exclusion also removes the attacker's honest data and, with $f$ set one too high, an honest client every round; underestimating $f$ is worse still. The pilot's 12-point loss reflected its small subset and 5 rounds.
 
 \emph{Limitations.} One lab testbed with simulated clients; files whose independence cannot be verified; capped class prevalence, so rates are not deployment base rates; one attack family (label flipping) with a fixed attacker; five seeds for the primary comparison and three for exploratory checks, enough for paired comparisons but not distributional claims; and validation-only exploratory results.
 
