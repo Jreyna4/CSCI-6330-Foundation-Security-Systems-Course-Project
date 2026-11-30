@@ -1,0 +1,4 @@
+# Final-report primary runs (scripts/run_final.sh step 1): same settings as
+# Milestone 2, written to their own folder so results/ stays untouched.
+paths:
+  results_dir: results_final

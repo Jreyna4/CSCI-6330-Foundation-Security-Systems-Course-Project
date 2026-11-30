@@ -362,3 +362,30 @@ def test_balanced_loss_weights():
     assert loss_weights({"train": {"loss_weighting": "none"}}, y, 4) is None
     w = loss_weights({"train": {"loss_weighting": "balanced"}}, y, 4).numpy()
     assert np.allclose(w[:3], [10 / 24, 10 / 8, 10 / 8]) and w[3] == 0.0
+
+
+def test_krum_settings_and_logged_selection():
+    import run_federated
+    fed = {"aggregation": "multi_krum", "krum_f": 3, "multi_krum_m": None}
+    assert run_federated.krum_settings(10, fed) == (3, 7)          # keeps n - f
+    assert run_federated.krum_settings(10, {**fed, "aggregation": "krum"}) == (3, 1)
+    honest = [([np.array([1.0, 1.0]) + 0.01 * i], 10) for i in range(8)]
+    bad = [([np.array([50.0, -50.0])], 100), ([np.array([40.0, -45.0])], 100)]
+    w, kept = run_federated.aggregate_with_selection(honest + bad, {**fed, "krum_f": 2})
+    assert kept == list(range(8))                                  # both outliers excluded
+    w2, kept2 = run_federated.aggregate_with_selection(honest + bad, {"aggregation": "fedavg"})
+    assert kept2 is None
+
+
+def test_exclusion_from_logged_ranks_and_kept_clients():
+    from final_analysis import exclusion_table, kept_per_round
+    hist = [{"client_diagnostics": {"krum_rank": [0, 1, 2, 9], "trimmed_share": [0.4] * 4}},
+            {"client_diagnostics": {"krum_rank": [9, 1, 2, 0], "trimmed_share": [0.4] * 4}}]
+    run = {"experiment": "x", "seed": 42, "attack": {"attackers": [3]},
+           "aggregation": {"rule": "multi_krum", "krum_f": 1, "clients_kept": 3}, "history": hist}
+    assert kept_per_round(run) == [{0, 1, 2}, {1, 2, 3}]
+    t = exclusion_table({"x": [run]})
+    assert t.loc[0, "attacker_mean"] == 0.5 and t.loc[0, "honest_max"] == 0.5
+    # An explicit kept_clients log takes priority over the ranks.
+    run["history"] = [dict(h, kept_clients=[0, 1, 2]) for h in hist]
+    assert exclusion_table({"x": [run]}).loc[0, "attacker_mean"] == 1.0
