@@ -3,7 +3,28 @@
 A simulated multi-site study on CICIoT2023.
 Course project for **CSCI 6330: Foundations of Intelligent Security Systems** (Fall 2026), The University of Texas Rio Grande Valley.
 
-> **Status:** Milestone 2 report and results in [`reports/milestone2/`](reports/milestone2/) (all 63 files, 3 seeds, attacker sweep, 60-round and no-IAT checks). Milestone 1 report and slides in [`reports/`](reports/). Response to the Milestone 1 feedback: [`reports/milestone1_feedback_response.md`](reports/milestone1_feedback_response.md).
+> **Status: complete.** Final report: [`reports/final/final_report.pdf`](reports/final/final_report.pdf). Final results: [`results_final/`](results_final/) (primary comparison, validation and held-out test), [`results_krum_sweep/`](results_krum_sweep/) and [`results_mk_seeds/`](results_mk_seeds/) (exploratory). Earlier milestones: [`reports/milestone2/`](reports/milestone2/), [`reports/`](reports/).
+
+## Final results
+
+**Research question.** How much does one label-flipping client hurt a federated intrusion detector on CICIoT2023, and does robust aggregation protect it?
+
+**Answer.** Less than we predicted on the headline score, more than the score shows. On the held-out test set (run once, after every setting was frozen; 5 paired seeds, 95% t-intervals):
+
+| FedAvg, clean → attacked | Change |
+|---|---|
+| Macro F1 | −1.0 points [−1.4, −0.6] |
+| Missed attacks (binary FNR) | 7.1% → 10.5%, +3.3 points [3.1, 3.6] |
+| False alarms (binary FPR) | 27.4% → 19.0%, −8.4 points [−9.6, −7.2] |
+
+- **H1** (attack costs FedAvg > 3 macro-F1 points): not supported.
+- **H2** (trimmed mean recovers at least half): not supported; trimmed mean loses 1.08 points.
+- The attack shifts the decision boundary toward Benign: misses rise while false alarms fall, so macro F1 barely moves. Macro PR-AUC changes by only about −0.6 points.
+- Multi-Krum (f = 2) excludes the attacker in 97% of rounds but also excludes honest client 0 in every round.
+
+Tables are in `results_final/final/` (`primary_tradeoff_test.csv`, `per_family_test.csv`, `exclusion.csv`, confusion matrices) and `results_final/analysis/`. One JSON per run (`<folder>/<experiment>/seed_<n>.json`) holds the config, data-file hashes, initial-weights hash, per-round history, the clients kept each round, and validation and test metrics.
+
+**Check the submission in one command:** `bash scripts/verify.sh` runs the tests and, if `data/processed/` exists, re-runs FedAvg under attack (seed 42) and confirms it matches `results_final/` exactly. Tests also run on every push (GitHub Actions, `.github/workflows/tests.yml`).
 
 ## Team
 
@@ -279,6 +300,7 @@ Scripts report **validation** metrics only. Add `--final` (or `FINAL=1 bash scri
 - **Definitions.** *Macro F1* is the unweighted mean of per-family F1 over the families with at least one true row in the evaluated set. *Per-family PR-AUC* is one-vs-rest average precision (scikit-learn's step-wise area under the precision-recall curve), with that family as the positive class and its softmax probability as the score. *Macro PR-AUC* is the unweighted mean of per-family PR-AUC over families with at least one positive **and** at least one negative row. **A family with no support is excluded, never scored as 0 or 1**; a family that is every row is excluded too. Every result lists the families used (`f1_classes`, `pr_auc_classes`) and the excluded ones with the reason (`pr_auc_excluded`), since small per-client held-out sets can lack some families.
 - **Client-level:** the global model evaluated on each client's held-out records (assigned by the frozen partitioner), with per-family support, plus the minimum and spread across clients. A pooled test set can hide failures on minority clients or families, so both are reported.
 - **Communication proxy:** raw float32 model bytes. Per participating client per round, one download (global model) plus one upload (full local model). Also reported per round for all clients and cumulatively per run. Downloads are included; compression and protocol overhead are not.
+- **Which model is evaluated:** the global model after the last round (round 30), for every rule. No best-round selection, so no rule benefits from picking its best epoch.
 - **Runtime:** single-machine simulation time, stored with a hardware description (CPU, cores, RAM, GPU if any, torch version and threads) and peak resident memory.
 
 Output tables in `results/`: `runs.csv`, `summary.csv`, `paired_deltas.csv`, `attack_table.csv` (every attacked run vs. its own clean run and vs. FedAvg under the same attack), `hypothesis_check.csv`, `per_client.csv`, `per_class.csv`, `convergence_val_f1.png`.
@@ -287,13 +309,13 @@ Output tables in `results/`: `runs.csv`, `summary.csv`, `paired_deltas.csv`, `at
 
 Data-prep outputs in `data/processed/`: `subset_summary.json`, `family_counts.csv`, `split_files.csv`, `feature_schema.csv`, `split_diagnostics.json`, `label_mapping.csv`, `partitions/`, `pipeline_manifest.json`.
 
-## Open decisions (TODO)
+## Limitations and future work
 
-- Run the pilot, then check the Dirichlet and k-means checks on the real data. If Dirichlet fails, adjust `partition.dirichlet_alpha`.
-- Check the family counts in `data/processed/family_counts.csv` (settles `max_per_class`).
-- Sensitivity check without `IAT` (possible shortcut feature); report it next to the main runs.
-- Confirm which client was chosen as attacker and quote its family counts in the Milestone 2 report.
-- Report `split_files.csv`, `feature_schema.csv` and `split_diagnostics.json` in the Milestone 2 report (Milestone 1 feedback).
+- **One testbed and a capped class mix:** benign is about 15% of our data instead of about 2% in the raw release, which affects the false-alarm side.
+- **Label flipping only:** model-poisoning and adaptive attackers are untested.
+- **Threshold re-tuning is untested:** since the attack mostly shifts the decision boundary, recalibrating the threshold on trusted clean data may recover missed attacks. This is the first next step.
+- **Single-machine simulation:** no network delays, client dropout or secure aggregation (which would hide the individual updates that Krum and trimmed mean need).
+- **Seeds:** 5 paired seeds for the frozen comparison, 10 for multi-Krum. More seeds would narrow the intervals between rules.
 
 ## Milestones
 

@@ -45,3 +45,4 @@ reports/**/*.log
 Thumbs.db
 .vscode/
 .idea/
+results_verify/

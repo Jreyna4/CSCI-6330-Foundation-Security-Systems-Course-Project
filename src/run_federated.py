@@ -46,7 +46,6 @@ import time
 import warnings
 
 import numpy as np
-import torch
 
 from common import (
     BENIGN_ID,
@@ -229,7 +228,12 @@ def trimmed_mean(updates, beta):
 
 
 def median(updates):
-    """Coordinate-wise median (extension condition)."""
+    """Coordinate-wise median (Yin et al., 2018).
+
+    For every parameter, take the median of the n client values; client sizes
+    are ignored. Needs no setting, and tolerates fewer than n/2 attackers per
+    coordinate in theory.
+    """
     return [
         np.median(np.stack([w[i] for w, _ in updates]), axis=0)
         for i in range(len(updates[0][0]))
@@ -286,6 +290,12 @@ def aggregate_with_selection(updates, cfg_fed):
 
 
 def aggregate(updates, cfg_fed):
+    """Apply the rule named in cfg_fed["aggregation"] and return the new global weights.
+
+    Rules: fedavg, mean, trimmed_mean (trim_beta), median, krum and multi_krum
+    (krum_f, multi_krum_m). Use aggregate_with_selection to also get the
+    clients Krum / multi-Krum kept.
+    """
     rule = cfg_fed["aggregation"]
     if rule == "fedavg":
         return fedavg(updates)
