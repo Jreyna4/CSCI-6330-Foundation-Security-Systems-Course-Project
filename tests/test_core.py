@@ -4,7 +4,6 @@ import pytest
 from common import (
     BENIGN_ID,
     FAMILIES,
-    FAMILY_TO_ID,
     LABEL_TO_FAMILY,
     apply_overrides,
     compute_metrics,
@@ -389,3 +388,79 @@ def test_exclusion_from_logged_ranks_and_kept_clients():
     # An explicit kept_clients log takes priority over the ranks.
     run["history"] = [dict(h, kept_clients=[0, 1, 2]) for h in hist]
     assert exclusion_table({"x": [run]}).loc[0, "attacker_mean"] == 1.0
+
+
+# --- Krum / multi-Krum settings and the exclusion log ---------------------------
+# These are the settings reported in the final report (f = 2, 6 neighbours,
+# 8 updates averaged with 10 clients), so they are pinned here.
+
+def test_krum_settings_match_the_report():
+    import run_federated
+    assert run_federated.krum_settings(10, {"aggregation": "multi_krum", "krum_f": 2}) == (2, 8)
+    assert run_federated.krum_settings(10, {"aggregation": "krum", "krum_f": 2}) == (2, 1)
+    assert run_federated.krum_settings(10, {"aggregation": "multi_krum", "krum_f": 3,
+                                            "multi_krum_m": 5}) == (3, 5)
+    # f sweep: m = n - f for every f tried
+    for f in range(1, 5):
+        assert run_federated.krum_settings(10, {"aggregation": "multi_krum", "krum_f": f}) == (f, 10 - f)
+
+
+def test_krum_scores_sum_the_nearest_neighbours_brute_force():
+    import run_federated
+    rng = np.random.default_rng(1)
+    ups = [([rng.normal(size=(3, 2)), rng.normal(size=4)], 5) for _ in range(10)]
+    f = 2
+    got = run_federated.krum_scores(ups, f)
+    V = [np.concatenate([w.ravel() for w in ws]) for ws, _ in ups]
+    for i in range(10):
+        d = sorted(float(((V[i] - V[j]) ** 2).sum()) for j in range(10) if j != i)
+        assert np.isclose(got[i], sum(d[: 10 - f - 2]))  # 6 nearest neighbours
+
+
+def test_krum_rejects_too_large_f():
+    import run_federated
+    with pytest.raises(ValueError):
+        run_federated.krum_scores(make_updates([0.0, 1.0, 2.0, 3.0]), f=2)
+
+
+def test_multi_krum_average_is_unweighted():
+    import run_federated
+    # Same values, very different sizes: the mean must ignore client size.
+    ups = make_updates([0.0, 0.0, 0.0, 1.0, 1.0, 1.0], sizes=[1, 1, 1, 1000, 1000, 1000])
+    out, kept = run_federated.multi_krum(ups, f=1, m=6)
+    assert kept == list(range(6))
+    np.testing.assert_allclose(out[0], 0.5)
+
+
+def test_aggregate_with_selection_reports_kept_clients_only_for_krum_rules():
+    import run_federated
+    ups = make_updates([float(v) for v in range(10)])
+    out, kept = run_federated.aggregate_with_selection(ups, {"aggregation": "fedavg"})
+    assert kept is None
+    np.testing.assert_allclose(out[0], 4.5)
+    out, kept = run_federated.aggregate_with_selection(
+        ups, {"aggregation": "multi_krum", "krum_f": 2, "multi_krum_m": None})
+    assert len(kept) == 8 and kept == sorted(kept)
+    # values 0..9 on a line: the two most extreme (0 and 9) are dropped
+    assert kept == list(range(1, 9))
+
+
+def test_median_is_coordinate_wise():
+    a = [([np.array([1.0, 9.0])], 1), ([np.array([2.0, 8.0])], 1), ([np.array([30.0, 7.0])], 1)]
+    np.testing.assert_allclose(median(a)[0], [2.0, 8.0])
+
+
+def test_exclusion_table_counts_rounds_removed():
+    import final_analysis
+    hist = []
+    for r in range(4):
+        kept = [c for c in range(10) if c not in (0, 5)] if r else [c for c in range(10) if c not in (0, 3)]
+        hist.append({"round": r + 1, "kept_clients": kept,
+                     "client_diagnostics": {"krum_rank": list(range(10))}})
+    run = {"seed": 42, "attack": {"attackers": [5]}, "history": hist,
+           "aggregation": {"rule": "multi_krum", "krum_f": 2, "clients_kept": 8}}
+    t = final_analysis.exclusion_table({"multikrum_noniid_poisoned": [run]})
+    row = t.iloc[0]
+    assert row.attacker_mean == pytest.approx(0.75)    # removed in 3 of 4 rounds
+    assert row.honest_max_client == 0 and row.honest_max == pytest.approx(1.0)
+    assert row.honest_mean == pytest.approx((4 + 1) / 4 / 9)  # client 0 every round, client 3 once

@@ -1,0 +1,31 @@
+experiment,seed,rule,krum_f,clients_kept,attackers,measure,attacker_mean,attacker_min,honest_mean,honest_max,honest_max_client
+krum_noniid,42,krum,2.0,1.0,-,share of rounds excluded,,,0.9,1.0,0
+krum_noniid,43,krum,2.0,1.0,-,share of rounds excluded,,,0.9,1.0,0
+krum_noniid,44,krum,2.0,1.0,-,share of rounds excluded,,,0.9,1.0,0
+krum_noniid,45,krum,2.0,1.0,-,share of rounds excluded,,,0.9,1.0,0
+krum_noniid,46,krum,2.0,1.0,-,share of rounds excluded,,,0.9,1.0,0
+krum_noniid_poisoned,42,krum,2.0,1.0,5,share of rounds excluded,1.0,1.0,0.8888888888888888,1.0,0
+krum_noniid_poisoned,43,krum,2.0,1.0,5,share of rounds excluded,1.0,1.0,0.8888888888888888,1.0,0
+krum_noniid_poisoned,44,krum,2.0,1.0,5,share of rounds excluded,1.0,1.0,0.8888888888888888,1.0,0
+krum_noniid_poisoned,45,krum,2.0,1.0,5,share of rounds excluded,1.0,1.0,0.8888888888888888,1.0,0
+krum_noniid_poisoned,46,krum,2.0,1.0,5,share of rounds excluded,1.0,1.0,0.8888888888888888,1.0,0
+multikrum_noniid,42,multi_krum,2.0,8.0,-,share of rounds excluded,,,0.2,1.0,0
+multikrum_noniid,43,multi_krum,2.0,8.0,-,share of rounds excluded,,,0.2,1.0,0
+multikrum_noniid,44,multi_krum,2.0,8.0,-,share of rounds excluded,,,0.2,1.0,0
+multikrum_noniid,45,multi_krum,2.0,8.0,-,share of rounds excluded,,,0.2,1.0,0
+multikrum_noniid,46,multi_krum,2.0,8.0,-,share of rounds excluded,,,0.2,1.0,0
+multikrum_noniid_poisoned,42,multi_krum,2.0,8.0,5,share of rounds excluded,0.9666666666666667,0.9666666666666667,0.11481481481481483,1.0,0
+multikrum_noniid_poisoned,43,multi_krum,2.0,8.0,5,share of rounds excluded,0.9666666666666667,0.9666666666666667,0.11481481481481483,1.0,0
+multikrum_noniid_poisoned,44,multi_krum,2.0,8.0,5,share of rounds excluded,0.9666666666666667,0.9666666666666667,0.11481481481481483,1.0,0
+multikrum_noniid_poisoned,45,multi_krum,2.0,8.0,5,share of rounds excluded,0.9666666666666667,0.9666666666666667,0.11481481481481483,1.0,0
+multikrum_noniid_poisoned,46,multi_krum,2.0,8.0,5,share of rounds excluded,0.9666666666666667,0.9666666666666667,0.11481481481481483,1.0,0
+trimmed_noniid,42,trimmed_mean,,,-,share of coordinates in trimmed tails,,,0.40000099999999994,0.5960833333333333,0
+trimmed_noniid,43,trimmed_mean,,,-,share of coordinates in trimmed tails,,,0.399999,0.6057666666666666,0
+trimmed_noniid,44,trimmed_mean,,,-,share of coordinates in trimmed tails,,,0.4,0.6037166666666667,0
+trimmed_noniid,45,trimmed_mean,,,-,share of coordinates in trimmed tails,,,0.4000019999999999,0.6032066666666667,0
+trimmed_noniid,46,trimmed_mean,,,-,share of coordinates in trimmed tails,,,0.39999966666666664,0.61255,0
+trimmed_noniid_poisoned,42,trimmed_mean,,,5,share of coordinates in trimmed tails,0.6785200000000001,0.6785200000000001,0.3690525925925926,0.5665233333333333,0
+trimmed_noniid_poisoned,43,trimmed_mean,,,5,share of coordinates in trimmed tails,0.6763866666666666,0.6763866666666666,0.3692903703703704,0.5709799999999999,0
+trimmed_noniid_poisoned,44,trimmed_mean,,,5,share of coordinates in trimmed tails,0.6757433333333334,0.6757433333333334,0.3693607407407407,0.5733366666666665,0
+trimmed_noniid_poisoned,45,trimmed_mean,,,5,share of coordinates in trimmed tails,0.6848666666666666,0.6848666666666666,0.3683462962962963,0.5679766666666667,0
+trimmed_noniid_poisoned,46,trimmed_mean,,,5,share of coordinates in trimmed tails,0.6703699999999999,0.6703699999999999,0.3699566666666667,0.5758366666666667,0

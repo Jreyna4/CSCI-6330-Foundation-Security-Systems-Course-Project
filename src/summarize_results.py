@@ -184,7 +184,7 @@ def attack_table(df, split):
                "attackers": df.loc[df.experiment == exp, "attackers"].iloc[0]}
         for tag, m in (("f1", f1), ("fnr", fnr)):
             d = 100 * (piv[m][exp] - piv[m][base]).dropna()
-            row[f"n_seeds"] = len(d)
+            row["n_seeds"] = len(d)
             row[f"clean_{tag}"] = piv[m][base].mean()
             row[f"attacked_{tag}"] = piv[m][exp].mean()
             row[f"attack_change_{tag}_pts"] = d.mean()

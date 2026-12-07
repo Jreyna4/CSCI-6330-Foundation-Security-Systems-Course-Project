@@ -33,7 +33,7 @@ def main(argv=None):
     common = sorted(set(old) & set(new))
     if not common:
         print("No (experiment, seed) pairs in both folders.")
-        return
+        return 1
     worst, bad = 0.0, []
     for key in common:
         a, b = old[key], new[key]
@@ -47,9 +47,11 @@ def main(argv=None):
     print(f"Compared {len(common)} runs; largest validation difference {worst:.2e}.")
     for (exp, seed), d, same_init in bad:
         print(f"  DIFFERENT: {exp} seed {seed}: max diff {d:.4f}, same initial weights: {same_init}")
-    if not bad:
-        print("All re-runs reproduce the earlier validation numbers.")
+    if bad:
+        return 1
+    print("All re-runs reproduce the earlier validation numbers.")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

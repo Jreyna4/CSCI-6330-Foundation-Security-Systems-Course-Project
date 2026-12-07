@@ -33,7 +33,6 @@ Usage:
 import argparse
 import math
 import re
-from pathlib import Path
 
 import matplotlib
 
