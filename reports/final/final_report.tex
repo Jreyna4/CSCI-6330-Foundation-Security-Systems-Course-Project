@@ -23,7 +23,7 @@
 \maketitle
 
 \begin{abstract}
-We simulate a ten-client federated intrusion detector on CICIoT2023 (all 63 files, 306,124 flows) and measure what one label-flipping client costs and whether robust aggregation recovers it. The primary comparison pairs clean and attacked runs of six aggregation rules over five seeds; it was frozen, reproduced exactly, and evaluated once on held-out files. One client relabeling half of its attack rows as benign lowers FedAvg's macro F1 by only $1.0$ points on the test files (95\% CI $0.6$--$1.4$; validation $1.1$), so our 3-point hypothesis is not supported, and trimmed mean does not recover the loss. Macro F1 hides a detection trade-off: missed attacks rise from 7.1\% to 10.5\% while benign false alarms fall from 27.4\% to 19.0\%, the extra misses fall on Recon, Web, BruteForce and Spoofing, and macro PR-AUC barely moves, so the attack mainly shifts the benign decision boundary. Robust rules mark the attacker's update as atypical but do not identify it reliably: multi-Krum excludes the attacker in 97\% of rounds but also an honest client in every round, and missed attacks still rise. Varying multi-Krum's assumed number of attackers shows that underestimating it is the costly mistake.
+We simulate a ten-client federated intrusion detector on CICIoT2023 (all 63 files, 306,124 flows) and measure what one label-flipping client costs and whether robust aggregation recovers it. The primary comparison pairs clean and attacked runs of six aggregation rules over five seeds; it was frozen, reproduced exactly, and evaluated once on held-out files. One client relabeling half of its attack rows as benign lowers FedAvg's macro F1 by only $1.0$ points on the test files (95\% CI $0.6$--$1.4$; validation $1.1$), so our 3-point hypothesis is not supported, and trimmed mean does not recover the loss. Macro F1 hides a detection trade-off: missed attacks rise from 7.1\% to 10.5\% while benign false alarms fall from 27.4\% to 19.0\%, the extra misses fall on Recon, Web, BruteForce and Spoofing, and macro PR-AUC barely moves, so the attack mainly shifts the benign decision boundary. Robust rules mark the attacker's update as atypical but do not identify it reliably: multi-Krum excludes the attacker in 97\% of rounds but also an honest client in every round, and missed attacks still rise. Varying multi-Krum's assumed number of attackers shows that underestimating it is the costly mistake. Defenders of a federated IDS should therefore monitor missed attacks per attack family, not a single summary score.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -35,7 +35,9 @@ Federated learning, intrusion detection, data poisoning, label flipping, robust 
 
 \emph{Research question:} in a ten-client federated IDS on non-IID partitions of CICIoT2023 \cite{neto2023}, how much detection performance is lost when one client flips attack labels to benign, and does coordinate-wise trimmed mean recover it? \emph{Hypotheses:} (H1) FedAvg macro F1 falls by more than 3 points versus the paired clean run; (H2) trimmed mean recovers at least half of that loss.
 
-\emph{Related work.} FedAvg \cite{mcmahan2017} is the standard aggregation rule. Tolpegin \emph{et al.} \cite{tolpegin2020} showed that label flipping in FL mainly lowers recall on the targeted class, with little change in overall accuracy. Krum and multi-Krum \cite{blanchard2017} select updates by their distance to their nearest neighbours, and trimmed mean and median \cite{yin2018} filter each coordinate; both families assume honest updates cluster, which non-IID clients \cite{hsu2019} weaken. CICIoT2023 \cite{neto2023} provides 33 attacks on 105 IoT devices. We add, for a federated IDS on this dataset: false alarms reported next to missed attacks per attack family, a frozen comparison evaluated once on held-out files, and a per-round log of which clients each defense actually excludes.
+\emph{Related work.} FedAvg \cite{mcmahan2017} is the standard aggregation rule, and FL has been applied to IoT intrusion and malware detection, e.g.\ D\"IoT's federated anomaly detector \cite{nguyen2019} and federated malware detection on IoT traffic \cite{rey2022}. Tolpegin \emph{et al.} \cite{tolpegin2020} showed that label flipping in FL mainly lowers recall on the targeted class, with little change in overall accuracy; stronger adversaries craft model updates directly \cite{fang2020} or implant backdoors \cite{bagdasaryan2020}. Krum and multi-Krum \cite{blanchard2017} select updates by their distance to their nearest neighbours, and trimmed mean and median \cite{yin2018} filter each coordinate; both assume honest updates cluster, which non-IID clients \cite{hsu2019} weaken. Later defenses instead score clients against a small trusted dataset (FLTrust \cite{cao2021}) or by the similarity of their updates over time (FoolsGold \cite{fung2020}). CICIoT2023 \cite{neto2023} provides 33 attacks on 105 IoT devices.
+
+\emph{Contributions.} (1)~On a federated IDS over CICIoT2023, we show that a single label-flipping client costs only about one macro-F1 point while raising the miss rate by about half, because the attack trades missed attacks for fewer false alarms (Sec.~\ref{sec:primary}, Fig.~\ref{fig:tradeoff}). (2)~We locate the harm: four attack families that resemble benign traffic, and the honest clients that hold them rather than the attacker (Sec.~\ref{sec:errors}). (3)~We log which clients each robust rule actually excludes, showing that atypical is not malicious: multi-Krum removes an honest client every round (Sec.~\ref{sec:defenses}). (4)~We show that underestimating multi-Krum's $f$ is the costly error, and release code, configurations and all 138 runs (Sec.~\ref{sec:repro}).
 
 \emph{Changes after Milestone 2 feedback.} (1)~The primary comparison is frozen and evaluated once on held-out files; robustness checks are reported separately as exploratory (Sec.~\ref{sec:design}). (2)~Training budgets and the exact Krum/multi-Krum scoring and selection are stated (Sec.~\ref{sec:method}). (3)~Results report the full detection trade-off: false alarms next to missed attacks, supports, paired 95\% intervals, PR-AUC and per-family analysis (Secs.~\ref{sec:primary}--\ref{sec:errors}). (4)~We no longer claim the defenses \emph{detect} the attacker: we report how often its update is actually excluded, and we vary multi-Krum's $f$ (Sec.~\ref{sec:defenses}). (5)~The capture-independence limitation and the chronology of test-set access are restated (Sec.~\ref{sec:split}).
 
@@ -181,7 +183,21 @@ Multi-Krum & $+1.2$ [$-1.0$, $+3.3$] & $+1.1$ [$-0.3$, $+2.4$] & $-1.3$ [$-4.1$,
 
 \emph{Hypotheses.} Federated training costs 3.2 macro-F1 points against centralized training at an equal number of example passes (IID clients), and label skew another 1.7 (Table~\ref{tab:primary}). The attacker lowers FedAvg's macro F1 by $1.09\pm0.37$ points (95\% CI $0.63$--$1.54$), so \textbf{H1 is not supported}. Trimmed mean loses as much ($-1.1$) and ends $0.43\pm0.21$ points below FedAvg under attack, so \textbf{H2 is not supported}. On the held-out test files, evaluated once, the conclusions hold (Table~\ref{tab:test}): the attack costs FedAvg $1.00$ points (95\% CI $0.62$--$1.38$), trimmed mean $1.08$, missed attacks rise from 7.1\% to 10.5\% and false alarms fall from 27.4\% to 19.0\%. Every paired change on test is within 0.6 points of its validation value.
 
-\emph{The detection trade-off.} The attack does not simply degrade the detector; it moves its operating point. On validation under FedAvg, missed attacks rise by $3.4$ points (7.1\%$\rightarrow$10.5\%, +48\% relative) while false alarms on benign traffic fall by $7.8$ points (25.4\%$\rightarrow$17.6\%). Neither number alone describes the harm: the attacked model raises fewer alarms, but more of the alarms it fails to raise are real attacks. In absolute validation counts, about 865 more attack rows are missed and about 343 fewer benign rows are flagged. Because macro F1 averages per-family F1, these errors partly cancel. Macro PR-AUC, which does not depend on the decision threshold, falls by only $0.6$ points: the ranking of rows by each family's score barely changes, and the attack acts mainly on the benign decision boundary.
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{tradeoff_test.pdf}
+\caption{Every rule moves the same way under attack. Each arrow runs from a rule's clean run (open circle) to its attacked run (filled) on the held-out test files (mean of 5 paired seeds): false alarms fall and missed attacks rise. Centralized training (square) is the clean reference.}
+\label{fig:tradeoff}
+\end{figure}
+
+\emph{The detection trade-off.} The attack does not simply degrade the detector; it moves its operating point (Fig.~\ref{fig:tradeoff}). On validation under FedAvg, missed attacks rise by $3.4$ points (7.1\%$\rightarrow$10.5\%, +48\% relative) while false alarms on benign traffic fall by $7.8$ points (25.4\%$\rightarrow$17.6\%). Neither number alone describes the harm: the attacked model raises fewer alarms, but more of the alarms it fails to raise are real attacks. In absolute validation counts, about 865 more attack rows are missed and about 343 fewer benign rows are flagged. Because macro F1 averages per-family F1, these errors partly cancel. Macro PR-AUC, which does not depend on the decision threshold, falls by only $0.6$ points: the ranking of rows by each family's score barely changes, and the attack acts mainly on the benign decision boundary. The gap opens in the first rounds and never closes (Fig.~\ref{fig:rounds}): by round 30 the attacked model misses 10.5\% of validation attacks against 7.1\% clean, while after the first few rounds the two F1 curves stay within about one point.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{rounds_fedavg.pdf}
+\caption{FedAvg during training, clean (solid) and attacked (dashed), on validation: mean of 5 paired seeds, band = range over seeds. Macro F1 barely separates; missed attacks stay about 3 points higher in every round after the first few.}
+\label{fig:rounds}
+\end{figure}
 
 \emph{Defenses.} Every robust rule raises missed attacks less than FedAvg, but mainly because its clean miss rate is already higher (8.1--8.8\% vs.\ 7.1\%). Under attack, FedAvg, the unweighted mean, trimmed mean and median all end at 10.3--10.5\% missed attacks and 17.6--18.8\% false alarms. Dropping size weighting changes attacked macro F1 by $+0.14\pm0.31$ points and trimming on top by $-0.57\pm0.20$. Krum, which keeps a single client, is poor even clean (62.9). Multi-Krum's clean runs vary by $\pm$1.9 F1 points across seeds, so its apparent F1 \emph{gain} under attack has an interval that includes zero (Sec.~\ref{sec:defenses}).
 
@@ -317,6 +333,27 @@ No IAT feature (5 seeds) & $-1.1$/$+4.1$ & -- & -- & -- \\
 
 \emph{Other settings.} More attackers raise the damage steadily (3 is a stress test). Twenty clients, 60 rounds, removing IAT and a class-balanced loss (which raises BruteForce recall from 43\% to 63\%) all leave the attack's effect on FedAvg at $+2.8$ to $+4.1$ points of missed attacks.
 
+\begin{table*}[t]
+\caption{Summary of findings: what we expected and what we observed}
+\label{tab:findings}
+\centering\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}p{4.1cm}p{3.4cm}p{8.4cm}l@{}}
+\toprule
+Question & Expected & Observed (held-out test, 5 paired seeds, unless noted) & Where \\
+\midrule
+H1: cost of the attack to FedAvg & $>3$ macro-F1 points & $-1.0$ points [$-1.4$, $-0.6$]: \textbf{not supported} & Sec.~\ref{sec:primary} \\
+H2: recovery by trimmed mean & at least half of the loss & $-1.08$ points, no recovery: \textbf{not supported} & Sec.~\ref{sec:primary} \\
+What the score hides & -- & missed attacks 7.1\%$\rightarrow$10.5\%, false alarms 27.4\%$\rightarrow$19.0\%; PR-AUC $-0.6$ & Fig.~\ref{fig:tradeoff} \\
+Which attacks are missed & all attack families & Recon, Web, BruteForce and Spoofing; DDoS, DoS and Mirai unaffected & Sec.~\ref{sec:errors} \\
+Who is harmed & mainly the attacker's data & every client; most clients 1, 8 and 4 (up to $+6.1$ points missed), not the attacker & Sec.~\ref{sec:errors} \\
+Do defenses find the attacker? & exclude the attacker & multi-Krum excludes it in 97\% of rounds, and honest client 0 in every round & Sec.~\ref{sec:defenses} \\
+Choice of multi-Krum's $f$ & -- & underestimating is costly: up to $+7.7$ points missed (validation, exploratory) & Sec.~\ref{sec:defenses} \\
+Recon-only flip & -- & macro F1 $+0.01$, Recon predicted Benign 13\%$\rightarrow$25\% (validation, exploratory) & Sec.~\ref{sec:checks} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
 \section{Reproducibility}\label{sec:repro}
 All code, configurations and the 138 final runs (one JSON each, with config, data-file hashes, initial-weights hash, per-round history, clients kept each round, and validation and test metrics) are in the repository. \texttt{scripts/run\_final.sh} regenerates every table in this report (about 1.5\,h on a laptop CPU; 75\,min of training). Re-running the 70 primary conditions reproduced the Milestone~2 validation numbers exactly (largest difference 0), and the multi-Krum seeds shared by \texttt{results\_mk\_seeds} and the primary comparison are identical. A suite of 45 automated tests, run on every push, pins the data split, label mapping, attacker selection, label flip, each aggregation rule (including the Krum score against a brute-force computation and the reported $f$, neighbour count and number kept), the exclusion log and the metrics. \texttt{scripts/verify.sh} runs the tests and re-checks one condition against the saved results.
 
@@ -325,16 +362,19 @@ With nine honest clients holding 85\% of the data, a 50\% label flip by one clie
 
 \emph{Why the loss is smaller than we predicted.} Four factors combine. (1)~The flipped rows are a small share of training: 15,462 of 214,725 rows (7.2\%), so honest gradients dominate each aggregate. (2)~Half of the attacker's attack rows keep correct labels. (3)~Macro F1 averages over families, and the attack moves errors between them rather than adding them: recall lost on four attack families is partly offset by higher Benign recall (fewer false alarms), so the score moves little while the miss rate rises by about half. (4)~With non-IID clients, honest updates already differ widely, so a moderately shifted update is neither extreme per coordinate (trimmed mean, median) nor far from all neighbours (Krum).
 
+\emph{Implications for deployment.} Our class mix is capped, so absolute counts will differ in practice. In the raw release benign traffic is only 2.3\% of flows; if per-class error rates carried over, the false alarms saved by the attack would shrink with benign volume while the extra missed attacks would grow with attack volume. Under realistic prevalence the trade-off we observe would therefore weigh more heavily against the defender, which strengthens the case for monitoring missed attacks per family rather than a balanced summary score.
+
 \emph{Limitations.} One lab testbed with simulated clients; files whose independence cannot be verified; capped class prevalence, so rates are not deployment base rates; one attack family (label flipping) with a fixed attacker; five seeds for the primary comparison and three for exploratory checks, enough for paired comparisons but not distributional claims; and validation-only exploratory results.
 
 \section{Conclusion}
+
 \emph{Answer to the research question.} One client flipping half of its attack labels costs a ten-client federated IDS only about one macro-F1 point, and trimmed mean does not recover it, so neither hypothesis is supported. The cost is real but hidden: about half again as many missed attacks, masked by fewer false alarms, and no rule we tested prevents it.
 
 \emph{Recommendations for defenders.} (1)~Monitor missed attacks per attack family, not only macro F1. (2)~Treat a sudden drop in false alarms as a possible warning sign. (3)~When using multi-Krum, set $f$ at or above the plausible number of attackers; underestimating it is the costly error. (4)~Account for the honest data an exclusion rule discards: multi-Krum removed client~0, and the attacker's own correct Spoofing rows, in nearly every round.
 
 \emph{Lessons.} Both hypotheses were wrong, and that was the most informative outcome of the project. Judged only by the metric we set out to test, the attack would have looked harmless. A hypothesis is a starting point, not a promise; a frozen, held-out evaluation reports what happens even when it is not what we expected. In future work we will decide in advance which error rates matter to a defender, not only which summary score to report.
 
-\emph{Future work.} Because PR-AUC barely moves, the attack mainly shifts the decision threshold; recalibrating it on trusted clean data may recover many missed attacks, and is the first next step. Further: trust- or reputation-weighted defenses, model-poisoning and adaptive attackers, the uncapped class mix and a second dataset.
+\emph{Future work.} Because PR-AUC barely moves, the attack mainly shifts the decision threshold; recalibrating it on trusted clean data may recover many missed attacks, and is the first next step. Further: trust- or similarity-weighted defenses \cite{cao2021,fung2020}, model-poisoning and adaptive attackers \cite{fang2020}, the uncapped class mix and a second dataset. Repeating the study on a second IoT testbed at realistic prevalence would show whether the hidden trade-off generalizes beyond CICIoT2023.
 
 \begin{thebibliography}{00}
 \itemsep 0pt
@@ -344,6 +384,12 @@ With nine honest clients holding 85\% of the data, a 50\% label flip by one clie
 \bibitem{blanchard2017} P. Blanchard, E. M. El Mhamdi, R. Guerraoui, and J. Stainer, ``Machine learning with adversaries: Byzantine tolerant gradient descent,'' \emph{Proc. NeurIPS}, 2017.
 \bibitem{neto2023} E. C. P. Neto \emph{et al.}, ``CICIoT2023: A real-time dataset and benchmark for large-scale attacks in IoT environment,'' \emph{Sensors}, vol.~23, no.~13, 2023.
 \bibitem{hsu2019} T.-M. H. Hsu, H. Qi, and M. Brown, ``Measuring the effects of non-identical data distribution for federated visual classification,'' arXiv:1909.06335, 2019.
+\bibitem{nguyen2019} T. D. Nguyen, S. Marchal, M. Miettinen, H. Fereidooni, N. Asokan, and A.-R. Sadeghi, ``D\"IoT: A federated self-learning anomaly detection system for IoT,'' \emph{Proc. IEEE ICDCS}, 2019.
+\bibitem{rey2022} V. Rey, P. M. S\'anchez S\'anchez, A. Huertas Celdr\'an, and G. Bovet, ``Federated learning for malware detection in IoT devices,'' \emph{Computer Networks}, vol.~204, 2022.
+\bibitem{fang2020} M. Fang, X. Cao, J. Jia, and N. Gong, ``Local model poisoning attacks to Byzantine-robust federated learning,'' \emph{Proc. USENIX Security}, 2020.
+\bibitem{bagdasaryan2020} E. Bagdasaryan, A. Veit, Y. Hua, D. Estrin, and V. Shmatikov, ``How to backdoor federated learning,'' \emph{Proc. AISTATS}, 2020.
+\bibitem{cao2021} X. Cao, M. Fang, J. Liu, and N. Z. Gong, ``FLTrust: Byzantine-robust federated learning via trust bootstrapping,'' \emph{Proc. NDSS}, 2021.
+\bibitem{fung2020} C. Fung, C. J. M. Yoon, and I. Beschastnikh, ``The limitations of federated learning in sybil settings,'' \emph{Proc. RAID}, 2020.
 \bibitem{beutel2020} D. J. Beutel \emph{et al.}, ``Flower: A friendly federated learning framework,'' arXiv:2007.14390, 2020.
 \end{thebibliography}
 
